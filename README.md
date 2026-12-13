@@ -1,22 +1,27 @@
-# BaekAR
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme-design/cover-dark.png">
+  <img src="docs/readme-design/cover.png" width="936" alt="BaekAR. A camera follows a path around a tracked object.">
+</picture>
 
-This was my old project. I made it as my Master's thesis research at Yonsei University in 2012.
+**How well does a tracker follow the camera?**
 
-BaekAR is a markerless AR engine with natural feature tracking, 6DoF camera pose estimation, 3D rendering, and hand interaction.
+I built BaekAR for my master’s thesis at Yonsei University in 2012. Today I use the same recording to compare trackers and see where they lose the camera pose.
 
-My last markerless AR research was 2012.
-
-Now I want to refactor it with modern C++, verify it working well on macOS, and catch up markerless AR trends per year.
-
-This is my original research project. I want to preserve its originality and Git history while continuing it on macOS.
+<p><a href="https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original">Original source</a> · <a href="#masters-thesis">Thesis</a> · <a href="#build-on-macos">Build on macOS</a> · <a href="#compare-trackers">Compare trackers</a> · <a href="#progress-log">Progress</a></p>
 
 ## Current state
 
-The original project was built with Visual Studio 2010, OpenCV 2.3.1, DirectX 9, BRISK, and AGAST.
+BaekAR tracks natural features, estimates the camera pose in six degrees of freedom and renders a 3D scene. The original project also includes hand interaction.
 
-The macOS version is now merged into `master`. The original 2012 `master` is saved in [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original).
+The 2012 build used Visual Studio 2010, OpenCV 2.3.1, DirectX 9, BRISK and AGAST. I’m developing BaekAR for Apple platforms. The engine runs on macOS, and the iPhone capture app records sensor data for replay on the Mac.
 
-Every new PR will merge into `master` without rewriting the original Git history.
+**Try it without a camera.** After the [macOS build](#build-on-macos), run the virtual camera against one of the original marker images.
+
+```bash
+open -n build/BaekAR.app --args --simulate-marker yejin.jpg
+```
+
+The virtual camera moves and tilts while the engine tracks the image and updates the pose. Use [the recorded runs](#progress-log) to compare results.
 
 ## Build on macOS
 
@@ -33,9 +38,20 @@ BaekAR needs camera permission on first launch. Run `BaekAR --help` for the came
 
 Homebrew's `opencv` formula is OpenCV 5, which removed the C API that the 2012 engine still uses. Install `opencv@4`; CMake finds it automatically.
 
-## Build on Linux
+## Compare trackers
 
-Linux builds the same engine for headless verification and CI. macOS-only features (Continuity Camera, camera menu, window capture) are not built there.
+Start with the virtual camera. Its known motion lets you measure how far the estimated path drifts. Use `baekar_eval` to compare corner error, latency and pose error across runs. See the [evaluation results](#progress-log).
+
+For a real scene, the [iPhone capture app](ios/) records camera frames, motion data and the ARKit pose. Copy the [dataset](docs/dataset-format.md) to your Mac and replay it with the same input for each tracker. The ARKit pose is a reference estimate, not ground truth. The first on-device capture still needs verification, as tracked in the [roadmap](docs/roadmap.md).
+
+```sh
+open -n build/BaekAR.app --args --replay "/path/to/recording"
+```
+
+<details>
+<summary>Contributor notes · Headless verification in CI</summary>
+
+Linux is used for internal CI checks only. The supported app platforms are Apple platforms.
 
 ```bash
 sudo apt-get install cmake libopencv-dev libglfw3-dev freeglut3-dev libglm-dev libassimp-dev
@@ -45,15 +61,11 @@ cmake --build build --parallel
 ctest --test-dir build
 ```
 
-To run it with a virtual camera looking at one of the marker images:
+</details>
 
-```bash
-open -n build/BaekAR.app --args --simulate-marker yejin.jpg
-```
+## Simulate multiple markers on macOS
 
-The virtual camera moves, changes depth and direction, tilts, and rotates. It uses the same marker detection, tracking, pose, and rendering pipeline as the real camera.
-
-To simulate multiple markers:
+The virtual camera uses the same detection, tracking, pose and rendering code as the real camera. To try multiple markers, run the following command on macOS.
 
 ```bash
 open -n build/BaekAR.app --args \
