@@ -1,6 +1,7 @@
 #if os(macOS)
 import BaekAR
 @testable import BaekARApp
+import BaekARImageIO
 import CoreVideo
 import XCTest
 
