@@ -40,6 +40,40 @@ final class MarkerTrackerTests: XCTestCase {
         XCTAssertLessThan(b.cornerError.p95, 2)
     }
 
+    /// A camera swung by 12 degrees twice a second, with 10 ms of motion blur.
+    /// Too much for pictures alone; the motion sensors must carry it.
+    func testMotionSensorsCarryFastTurns() throws {
+        let m = try load(["yejin"])
+        func run(_ usesMotion: Bool) throws -> MarkerBenchmark {
+            try MarkerBenchmark.run(source: SyntheticFrameSource(markers: m.map(\.image), noise: 4, shake: 12, exposure: 0.01),
+                                    tracker: tracker(m), markers: m.map { ($0.name, $0.image.width, $0.image.height) },
+                                    options: .init(frames: 60, warmupFrames: 20, usesMotion: usesMotion))
+        }
+        let with = try run(true), without = try run(false)
+        XCTAssertGreaterThanOrEqual(with.seenRate, 0.95)
+        XCTAssertLessThan(with.cornerError.p95, 0.6)
+        XCTAssertLessThan(without.seenRate, 0.5)
+    }
+
+    /// Half a second behind a hand: the marker keeps its place, then is given up.
+    func testMotionSensorsBridgeOcclusion() throws {
+        let m = try load(["yejin"])
+        let source = SyntheticFrameSource(markers: m.map(\.image), shake: 6), t = try tracker(m)
+        for _ in 0..<15 { _ = t.process(source.next()!) }
+        XCTAssertTrue(t.process(source.next()!)[0].mode == .tracked)
+        for i in 0..<20 {
+            var frame = source.next()!
+            frame.image = RGBImage(width: 640, height: 480, gray: 24)
+            let o = t.process(frame)[0]
+            XCTAssertEqual(o.mode, i < 15 ? .predicted : .lost, "frame \(i)")
+            // The marker itself moves too, which no sensor in the camera can know.
+            if i < 5 { XCTAssertLessThan(o.corners.meanDistance(to: frame.referenceMarkers[0]), 25) }
+        }
+        var recovered = false
+        for _ in 0..<10 { recovered = recovered || t.process(source.next()!)[0].mode == .tracked }
+        XCTAssertTrue(recovered)
+    }
+
     func testOcclusionAndRecovery() throws {
         let m = try load(["yejin", "cola", "grafi"])
         let source = SyntheticFrameSource(markers: m.map(\.image)), t = try tracker(m)

@@ -4,7 +4,7 @@
  *   baekar_add_marker(e, gray, width, height, width);
  *   if (baekar_start(e) == BAEKAR_OK) {
  *       float out[BAEKAR_VALUES_PER_MARKER];
- *       int found = baekar_process(e, frame, 640, 480, 640, fx, fy, cx, cy, out);
+ *       int found = baekar_process(e, frame, 640, 480, 640, fx, fy, cx, cy, NULL, out);
  *   }
  *   baekar_destroy(e);
  *
@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-/* Per marker: found (0 or 1); corners x0 y0 ... x3 y3 in pixels, clockwise
+/* Per marker: found (0; 1; 2 = not seen, placed by motion sensors); corners x0 y0 ... x3 y3 in pixels, clockwise
  * from the marker's top left; camera_from_marker as 3x4 row-major.
  * Marker units: height 1, origin at the centre, x right, y down, z inwards. */
 #define BAEKAR_VALUES_PER_MARKER 21
@@ -31,10 +31,15 @@ void baekar_destroy(void *engine);
 int32_t baekar_add_marker(void *engine, const uint8_t *gray, int32_t width, int32_t height, int32_t stride);
 /* Call after the last marker was added. */
 int32_t baekar_start(void *engine);
-/* `out` holds BAEKAR_VALUES_PER_MARKER floats per marker. Returns the number
+/* `motion` is NULL or 12 values from the motion sensors: world_from_camera as
+ * 3x3 row-major in the middle of the exposure (any fixed world), then how the
+ * camera turned while the shutter was open, as axis times angle in radians
+ * (zeros when unknown). Camera axes: x right, y down, z forward. It keeps
+ * markers through fast turns, motion blur and short occlusion.
+ * `out` holds BAEKAR_VALUES_PER_MARKER floats per marker. Returns the number
  * of markers found, or -1. */
 int32_t baekar_process(void *engine, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
-                       double fx, double fy, double cx, double cy, float *out);
+                       double fx, double fy, double cx, double cy, const double *motion, float *out);
 
 #ifdef __cplusplus
 }

@@ -23,6 +23,8 @@ private struct UserInput: Sendable {
     /// Held mouse button, in frame pixels.
     var press: Point2?
     var contentAspect: Double?
+    /// From the headphones.
+    var head: HeadAttitude?
 }
 
 private struct ProcessedFrame: Sendable {
@@ -44,6 +46,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
     private var content: RGBImage?
     private let windowStream = WindowCapture()
     private var stream: SCStream?
+    private var headphones: HeadphoneMotion?
     private var shown: (sequence: UInt64, count: Int) = (0, 0)
 
     init(_ options: Options) throws {
@@ -61,7 +64,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
             if let aspect = c.contentAspect { tracking.addContent(aspect: aspect) }
             let hand = usesHand ? input.buffer.flatMap { VisionHandDetector().detect($0, width: image.width, height: image.height) } : nil
             do {
-                return ProcessedFrame(frame: input.frame, result: try tracking.process(input.frame, hand: hand, press: c.press))
+                return ProcessedFrame(frame: input.frame, result: try tracking.process(input.frame, hand: hand, head: c.head, press: c.press))
             } catch {
                 fatalError("BaekARApp: cannot record: \(error)")
             }
@@ -95,6 +98,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
         makeMenu()
         NSApplication.shared.activate()
         if offline == nil { Task { await startCamera() } }
+        if options.head { startHeadphones() }
         if let text = options.window { Task { await startWindowCapture(text) } }
     }
 
@@ -102,6 +106,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
 
     func applicationWillTerminate(_ notification: Notification) {
         camera?.stop()
+        headphones?.stop()
         worker.stop()
         do {
             try pipeline.finish()
@@ -172,6 +177,16 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
         camera?.use(id) { [weak self] message in
             Task { @MainActor in self?.alert("The camera could not be started", message) }
         }
+    }
+
+    private func startHeadphones() {
+        let motion = HeadphoneMotion { [controls] head in controls.update { $0.head = head } }
+        guard motion.isAvailable else {
+            return alert("No head tracking", "Connect AirPods or other headphones with motion sensors and allow it in "
+                + "System Settings > Privacy & Security > Motion & Fitness.")
+        }
+        headphones = motion
+        motion.start()
     }
 
     private func startWindowCapture(_ text: String) async {

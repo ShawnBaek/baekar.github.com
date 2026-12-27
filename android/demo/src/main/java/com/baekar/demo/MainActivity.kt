@@ -17,15 +17,19 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.media.Image
 import android.media.ImageReader
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.View
 import com.baekar.engine.BaekAR
 import com.baekar.engine.CameraIntrinsics
 import com.baekar.engine.Marker
+import com.baekar.engine.MotionTracker
 import com.baekar.engine.TrackedMarker
 
 /** Shows the back camera with the outline and axes of the marker (assets/marker.png). */
@@ -34,6 +38,10 @@ class MainActivity : Activity() {
     private var thread: HandlerThread? = null
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
+    private var motion: MotionTracker? = null
+    /** Nanoseconds, of the last finished picture; they change slowly. Used on the camera thread. */
+    private var exposure = 0L
+    private var readout = 0L
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -57,6 +65,8 @@ class MainActivity : Activity() {
         thread = null
         reader?.close()
         reader = null
+        motion?.close()
+        motion = null
         super.onPause()
     }
 
@@ -74,6 +84,11 @@ class MainActivity : Activity() {
         val characteristics = manager.getCameraCharacteristics(id)
         view.rotation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val camera = intrinsics(characteristics)
+        val motion = MotionTracker(this, view.rotation)
+        this.motion = motion
+        // Sensors count time since boot. Some cameras use a clock that stops in sleep.
+        val sameClock = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
         val image = assets.open("marker.png").use { BitmapFactory.decodeStream(it) }
 
         val thread = HandlerThread("camera").also { it.start() }
@@ -86,7 +101,10 @@ class MainActivity : Activity() {
         reader.setOnImageAvailableListener({ r ->
             r.acquireLatestImage()?.use { frame ->
                 val y = frame.planes[0]
-                val found = engine.process(y.buffer, frame.width, frame.height, y.rowStride, camera)
+                // The timestamp is when the first row starts; the motion is that of the middle row.
+                val start = frame.timestamp + if (sameClock) 0 else SystemClock.elapsedRealtimeNanos() - System.nanoTime()
+                val found = engine.process(y.buffer, frame.width, frame.height, y.rowStride, camera,
+                                           motion.at(start + (exposure + readout) / 2, exposure))
                 val picture = bitmap(frame)
                 runOnUiThread { view.show(picture, found, camera) }
             }
@@ -100,7 +118,12 @@ class MainActivity : Activity() {
                         val request = opened.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         request.addTarget(reader.surface)
                         request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                        session.setRepeatingRequest(request.build(), null, handler)
+                        session.setRepeatingRequest(request.build(), object : CameraCaptureSession.CaptureCallback() {
+                            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                                exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0
+                                readout = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW) ?: 0
+                            }
+                        }, handler)
                     }
                     override fun onConfigureFailed(session: CameraCaptureSession) { fail("The camera refused 640 x 480") }
                 }, handler)
@@ -185,7 +208,7 @@ private class FrameView(context: Context) : View(context) {
         canvas.translate(0.5f, 0.5f)  // pixel centres
         for (marker in markers) {
             val c = marker.corners
-            line.color = Color.rgb(0, 229, 160)
+            line.color = if (marker.isPredicted) Color.GRAY else Color.rgb(0, 229, 160)
             for (i in 0..3) canvas.drawLine(c[2 * i], c[2 * i + 1], c[(2 * i + 2) % 8], c[(2 * i + 3) % 8], line)
             val p = marker.pose
             fun pixel(x: Float, y: Float, z: Float): FloatArray {

@@ -13,7 +13,7 @@ A language model on the device then reads this memory. It can answer "where did 
 
 - Works without a network, in real time on a phone. Larger research models qualify only if they can be compressed to that.
 - The report has accuracy, time per frame, memory, energy and heat over ten minutes, and size on disk. Phone numbers come from a phone.
-- Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 133 KB today. Models are separate downloads, never part of the SDK.
+- Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 150 KB today. Models are separate downloads, never part of the SDK.
 - Same Swift core on iOS, macOS, Linux and Android, with a short API and errors that say what to do.
 - `baekar-eval` compares it with the previous version on the same data.
 
@@ -24,8 +24,8 @@ A language model on the device then reads this memory. It can answer "where did 
 | **S1 Swift engine** | Marker tracking, planar pose, pinch and drag, datasets, evaluation. No OpenCV, no Foundation in the engine. | Done |
 | **S2 Platforms** | One demo for macOS and Linux; C, JNI and Kotlin interface; Embedded Swift library for Android | Code done. Open: a check on a real Mac, iPhone and Android phone |
 | **S3 Retire C++** | `src/`, `apps/`, `legacy/`, CMake and OpenCV are gone. Last state: commit `2fdd62a`; 2012 original: branch `snapshot/2012-original`. Core ML models return with M5. | Done |
-| **M1 Motion** | `MotionSample` input. The phone's gyroscope predicts where markers move and bridges fast motion and short occlusion. AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing a window by looking, and for spatial sound. | Next |
-| **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | |
+| **M1 Motion** | The phone's gyroscope predicts where markers move and how they blur, and bridges short occlusion (`OrientationHistory`, `CameraMotion`). AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing content by looking (`HeadPointer`). | Code done. Open: a check on a real phone and with AirPods; spatial sound |
+| **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | Next |
 | **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | |
 | **M4 Language model** | The memory as text and as tools a model can call (`find`, `place`, `move`, `describe`) | |
 | **M5 Learned vision** | Learned features and matching where they beat S1 on the phone; depth; hand tracking on Android and Linux | |

@@ -49,7 +49,26 @@ if let poster = result["poster"] {
 - Images are 8-bit grey, row by row. `ImageFile.load(path).gray` (product `BaekARImageIO`) reads JPEG and PNG.
 - Pass `camera:` for exact distances. Without it, a typical camera is assumed.
 - Pass `hand:` (21 joints from any hand detector) or `press:` (mouse or touch) to let people drag `session.scene` content.
+- Pass `motion:` to keep markers through fast turns, motion blur and short occlusion. `gaze:` lets people pick content by looking at it and pinching.
 - For live video, `LatestFrameWorker` runs a session in the background and skips frames it cannot keep up with.
+
+### Motion sensors
+
+Feed the phone's gyroscope into an `OrientationHistory` and ask it about each frame:
+
+```swift
+var history = OrientationHistory()
+
+// For every CMDeviceMotion m (100 readings a second or more). Portrait device axes to camera axes:
+let rate = Vec3(m.rotationRate.x, m.rotationRate.y, m.rotationRate.z)
+history.add(gyro: Mat3.backCameraFromDevice() * rate, at: m.timestamp)
+
+// For every frame. Both times are in seconds, on the clock of the readings:
+let motion = history.motion(at: middleOfExposure, exposure: exposureDuration)
+let result = session.update(gray, camera: intrinsics, motion: motion)
+```
+
+A marker with `isPredicted` was not seen in this frame; the sensors placed it where it was a moment ago, for up to 15 frames. AirPods know where the head points: `HeadPointer` turns `CMHeadphoneMotionManager` attitudes into the `gaze:` position. Try it on a Mac with `open dist/BaekAR.app --args --head --window Safari`.
 
 ## Use it in Kotlin
 
@@ -60,6 +79,8 @@ val ar = BaekAR(listOf(Marker("poster", bitmap)))
 val markers = ar.process(yPlane.buffer, width, height, yPlane.rowStride, camera)
 ar.close()
 ```
+
+`MotionTracker(context, sensorOrientation)` reads the phone's sensors; pass `motion = tracker.at(middleOfExposure, exposure)` to `process`. The [demo](android/demo/src/main/java/com/baekar/demo/MainActivity.kt) shows how to get these times from Camera2.
 
 ## Use it from C and other languages
 
@@ -81,6 +102,7 @@ ar.close()
 | | macOS 15+ | iOS 18+ | Linux | Android 7+ |
 |---|---|---|---|---|
 | Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
+| Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
 | Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
 | Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
 
@@ -90,8 +112,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 133 KB | 67 KB |
-| x86-64, Embedded Swift, needs only libc | 166 KB | 77 KB |
+| arm64, Embedded Swift, needs only libc | 150 KB | 74 KB |
+| x86-64, Embedded Swift, needs only libc | 183 KB | 85 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -101,10 +123,21 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 | 1 marker: found / median corner error / median time | 100 % / 0.05 px / 2.5 ms | 100 % / 0.84 px / 21 ms |
 | 10 markers: found / median corner error / slowest frame | 100 % / 0.16 px / 14 ms | 99.8 % / 3.98 px / 202 ms |
 
-The synthetic camera has no blur, glare or lens distortion, so expect larger errors with a real one. That is not measured yet. The gain comes from a different tracking method, not from Swift being faster than OpenCV. Reproduce with:
+The same camera shaken by hand-like swings, with 10 ms of motion blur and noise, one marker:
+
+| Fastest turn | Found with motion sensors | Found without | Median corner error with / without |
+|---|---|---|---|
+| about 80 °/s | 100 % | 100 % | 0.10 px / 0.27 px |
+| about 160 °/s | 100 % | 20 % | 0.16 px / 0.78 px |
+| about 260 °/s | 100 % | 10 % | 0.38 px / 0.84 px |
+
+The simulated sensor drifts, is noisy, 2 ms late and 7 % off in its blur length. With ten markers at 160 °/s, many of them partly outside the frame, 86.5 % were seen (5.9 % without sensors), with errors up to 10 px.
+
+Apart from that shaking, the synthetic camera has no blur, glare or lens distortion, so expect larger errors with a real one. That is not measured yet. The gain comes from a different tracking method, not from Swift being faster than OpenCV. Reproduce with:
 
 ```bash
 swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frames 300 --out report
+swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --shake 12 --exposure 0.01 --noise 4 --out report   # add --no-motion to compare
 ```
 
 ## Repository map
@@ -112,7 +145,7 @@ swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frame
 | Path | What it is |
 |---|---|
 | `Sources/BaekAR` | The public entry point, `BaekARSession` |
-| `Sources/BaekARCore`, `BaekARVision`, `BaekARInteraction` | The engine: math, tracking and pose, pinch and drag |
+| `Sources/BaekARCore`, `BaekARVision`, `BaekARInteraction` | The engine: math, tracking and pose, pinch, drag and head pointer |
 | `Sources/BaekARBindings`, `include/` | C and JNI interface |
 | `Sources/BaekARRendering`, `BaekARApp` | Drawing and the demo |
 | `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
@@ -126,6 +159,14 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 ## Progress log
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+
+### M1 Motion sensors (2026-12-27)
+
+- The gyroscope tells the tracker where to look after a fast turn and how the picture is blurred, so the marker is compared with an equally blurred drawing of itself.
+- Swings of up to about 160 °/s with 10 ms of blur: 100 % found instead of 20 %. Without shaking the results are unchanged.
+- A covered marker keeps its place for up to 15 frames and is reported as predicted.
+- `HeadPointer` and `--head`: look at content through AirPods, pinch, and it follows.
+- Open: real phones and AirPods. All numbers come from the synthetic camera and a simulated gyroscope.
 
 ### S1 Swift engine (2026-12-27)
 

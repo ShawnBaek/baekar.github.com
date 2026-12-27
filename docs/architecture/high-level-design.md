@@ -7,8 +7,9 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 **Functional requirements**
 
 - Track several markers at once: outline in pixels and 6-DoF pose.
+- Keep markers through fast turns, motion blur and short occlusion, when motion sensors are available.
 - Recover on its own after a marker was covered or left the view.
-- Pick and drag content by pinching, or with a mouse or finger.
+- Pick and drag content by pinching, by looking and pinching, or with a mouse or finger.
 - Show content on the marker: an image, or the live window of another app (macOS).
 
 **Non-functional requirements**
@@ -18,7 +19,7 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 | Latency | Under 33 ms per frame, to keep up with 30 fps | 2.5 ms median with 1 marker; at most 14 ms with 10 (Linux, synthetic camera) |
 | Accuracy | Under 1 px, without drift | 0.05 px median with 1 marker, 0.16 px with 10 (synthetic camera) |
 | Privacy and availability | Works offline; no image leaves the device | No network code at all |
-| Size | Android library at most 1 MB | 133 KB |
+| Size | Android library at most 1 MB | 150 KB |
 | Portability | One engine for iOS, macOS, Linux and Android | Yes |
 
 Real cameras and phones have not been measured yet.
@@ -54,6 +55,9 @@ flowchart TB
 |---|---|---|
 | `CameraCapture`, `DatasetReader`, `SyntheticFrameSource` | Produce frames | Tracking |
 | `VisionHandDetector` | Image to 21 hand joints | What a pinch is |
+| `OrientationHistory` | Sensor readings to the camera's orientation and turn at the time of a frame | Images, markers |
+| `HeadphoneMotion`, `HeadPointer` | Read the headphones; head direction to a pointer in the frame | Content |
+| `MotionTracker` (Kotlin) | Read the phone's sensors; the same answer as `OrientationHistory` | Images |
 | `LatestFrameWorker` | Run tracking off the main thread, always on the newest frame | What the work is |
 | `BaekARSession` | Coordinate one frame: track, estimate, interact | Cameras, windows, drawing |
 | `MarkerTracker` | Image to marker outlines, over time | 3D |
@@ -77,8 +81,8 @@ sequenceDiagram
     participant UI as MetalRenderer
     Camera->>Worker: submit(frame)
     Note over Worker: replaces a waiting frame
-    Worker->>Session: update(image, camera, hand, press)
-    Session->>Tracker: process(image)
+    Worker->>Session: update(image, camera, motion, hand, gaze, press)
+    Session->>Tracker: process(image, camera, motion)
     Tracker-->>Session: outline of each marker
     Session->>Pose: marker(corners, camera)
     Pose-->>Session: 3D pose
@@ -96,16 +100,20 @@ The renderer draws the frame a result was computed from, never a newer one. The 
 |---|---|---|---|
 | Detect rarely, track every frame | Detect in every frame | Following known points is much cheaper than searching the whole image | Two code paths, and a state per marker |
 | Align every frame with the marker image | Track only from frame to frame | Small errors would add up; the outline would drift | Extra work per frame |
+| Motion sensors guide the search; the picture decides | Fuse both in a filter | Sensors only compare nearby frames, so drift and bias do not matter, and nothing needs calibration | Frame and sensor times must share a clock; position is not predicted |
 | Drop old frames, keep the newest | Queue every frame | A queue grows when tracking is slower than the camera, and the delay with it | Not every frame is analysed live. Replay and benchmarks process all of them. |
 | The app supplies frames and hand joints | The engine opens the camera | Same engine on every platform, and tests need no camera | The app writes a few more lines |
 | One result object per frame | Separate callbacks for tracking, hands and touch | Parts of different frames can never be mixed | Everything waits for the slowest part |
-| Own vision code | OpenCV | 133 KB, one language, no license or packaging trouble | We write, test and maintain it |
+| Own vision code | OpenCV | 150 KB, one language, no license or packaging trouble | We write, test and maintain it |
 | Library inside the app | Tracking on a server | No network delay, works offline, private | Limited by the phone's speed and battery |
 
 ## 5. What fails, and what happens then
 
 | Failure | Behaviour |
 |---|---|
+| Marker covered, with motion sensors | Kept where the sensors place it for up to 15 frames, marked `isPredicted` |
+| Only a strip of the marker in view, with motion sensors | Keeps its last shape and is only moved, because its far corners would be guesses |
+| No sensor, or no readings for this frame | `motion` is nil; tracking works from the picture alone |
 | Marker covered or out of view | Reported as not found; searched for at once, then every third frame |
 | Tracking slower than the camera | Frames are skipped; delay stays at about one frame |
 | Wrong match | Rejected: the marker image must agree with the frame at that place |

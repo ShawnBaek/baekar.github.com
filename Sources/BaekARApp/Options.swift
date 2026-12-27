@@ -23,6 +23,8 @@ struct Options {
       --window [TEXT]      show a live window on the first marker, chosen by app or
                            title; without TEXT the choices are listed (macOS)
       --no-hand            no hand tracking (macOS)
+      --head               point with your head, through AirPods or other headphones
+                           with motion sensors; pinch to drag (macOS)
       --headless           no window; needs --simulate or --replay (always on Linux)
       --frames N           stop after N frames
       --screenshot PNG     save the last frame as drawn
@@ -39,6 +41,7 @@ struct Options {
     /// "" lists the windows.
     var window: String?
     var hand = true
+    var head = false
     var headless = false
     var frames: Int?
     var screenshot: String?
@@ -70,6 +73,7 @@ struct Options {
             case "--content": content = try value(option)
             case "--window": window = (try? value(option)) ?? ""
             case "--no-hand": hand = false
+            case "--head": head = true
             case "--headless": headless = true
             case "--frames": frames = try number(option, atLeast: 1)
             case "--screenshot": screenshot = try value(option)
@@ -79,6 +83,7 @@ struct Options {
         }
         #if !os(macOS)
         headless = true
+        if head { throw UsageError(description: "--head needs macOS") }
         if window != nil { throw UsageError(description: "--window needs macOS; use --content IMAGE") }
         #endif
         if window != nil, content != nil { throw UsageError(description: "--window and --content cannot be combined") }

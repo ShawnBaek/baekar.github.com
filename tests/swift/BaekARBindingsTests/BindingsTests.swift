@@ -49,7 +49,7 @@ final class BindingsTests: XCTestCase {
                 let n = values.withUnsafeMutableBytes { v in
                     var out = Buffer(address: v.baseAddress!, capacity: Int64(valuesPerMarker))
                     return withUnsafePointer(to: &out) { o in
-                        call(frame.image.gray) { jniProcess(env, nil, handle, $0, $1, $2, $1, k.fx, k.fy, k.cx, k.cy, o) }
+                        call(frame.image.gray) { jniProcess(env, nil, handle, $0, $1, $2, $1, k.fx, k.fy, k.cx, k.cy, nil, o) }
                     }
                 }
                 XCTAssertGreaterThanOrEqual(n, 0)
@@ -60,8 +60,28 @@ final class BindingsTests: XCTestCase {
             }
             XCTAssertGreaterThan(found, 7)
 
+            // Covered: only the motion sensors know where it is.
+            var still: [Double] = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+            func process(_ gray: GrayImage, motionValues: Int64) -> Int32 {
+                values.withUnsafeMutableBytes { v in
+                    still.withUnsafeMutableBytes { s in
+                        var out = Buffer(address: v.baseAddress!, capacity: Int64(valuesPerMarker))
+                        var motion = Buffer(address: s.baseAddress!, capacity: motionValues)
+                        return withUnsafePointer(to: &out) { o in withUnsafePointer(to: &motion) { m in
+                            call(gray) { jniProcess(env, nil, handle, $0, $1, $2, $1, k.fx, k.fy, k.cx, k.cy, m, o) }
+                        } }
+                    }
+                }
+            }
+            let dark = GrayImage(width: 640, height: 480, fill: 24)
+            XCTAssertEqual(process(source.next()!.image.gray, motionValues: 12), 1)
+            XCTAssertEqual(values[0], 1)
+            XCTAssertEqual(process(dark, motionValues: 12), 1)
+            XCTAssertEqual(values[0], 2)
+            XCTAssertEqual(process(dark, motionValues: 11), 0, "a motion buffer that is too small is not read")
+
             var small = Buffer(address: UnsafeMutableRawPointer(bitPattern: 16)!, capacity: Int64(valuesPerMarker - 1))
-            XCTAssertEqual(call(image.gray) { jniProcess(env, nil, handle, $0, $1, $2, $1, 500, 500, 1, 1, &small) }, -1)
+            XCTAssertEqual(call(image.gray) { jniProcess(env, nil, handle, $0, $1, $2, $1, 500, 500, 1, 1, nil, &small) }, -1)
         }
     }
 }

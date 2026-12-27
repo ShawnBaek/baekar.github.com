@@ -9,7 +9,8 @@ import Foundation
 
 let usage = """
 Usage:
-  baekar-eval markers --marker IMAGE [--marker IMAGE ...] [--frames N] [--noise SIGMA] --out DIR
+  baekar-eval markers --marker IMAGE [--marker IMAGE ...] [--frames N] [--noise SIGMA]
+              [--shake DEGREES [--exposure SECONDS] [--no-motion]] --out DIR
   baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
   baekar-eval dataset DIR [--marker IMAGE ...]
 
@@ -65,20 +66,26 @@ func loadMarkers(_ paths: [String]) throws -> [(name: String, image: RGBImage)] 
 }
 
 func runMarkers(_ arguments: [String]) throws {
-    let a = try Arguments(arguments, options: ["--marker", "--frames", "--noise", "--out"])
+    let a = try Arguments(arguments, options: ["--marker", "--frames", "--noise", "--shake", "--exposure", "--out"], flags: ["--no-motion"])
     let markers = try loadMarkers(a.values["--marker"] ?? [])
     guard !markers.isEmpty else { throw UsageError(description: "--marker is required") }
     let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
-    let source = SyntheticFrameSource(markers: markers.map(\.image), noise: try a.number("--noise", 0.0, atLeast: 0))
+    let source = SyntheticFrameSource(markers: markers.map(\.image), noise: try a.number("--noise", 0.0, atLeast: 0),
+                                      shake: try a.number("--shake", 0.0, atLeast: 0),
+                                      exposure: try a.number("--exposure", 0.0, atLeast: 0))
     let tracker = try MarkerTracker(markers: markers.map { .init(name: $0.name, image: $0.image.gray) })
     let result = try MarkerBenchmark.run(source: source, tracker: tracker,
                                          markers: markers.map { ($0.name, $0.image.width, $0.image.height) },
-                                         options: .init(frames: try a.number("--frames", 300, atLeast: 1)))
+                                         options: .init(frames: try a.number("--frames", 300, atLeast: 1),
+                                                           usesMotion: !a.flags.contains("--no-motion")))
     try Report.write(result, title: "\(markers.count)-marker benchmark", to: out)
     let path = TrajectoryComparison(estimate: result.estimate, reference: result.reference, withScale: true)
     try Report.write(path, reference: result.reference, withScale: true, title: "Camera path from \(markers[0].name)",
                      to: out.appendingPathComponent("trajectory", isDirectory: true))
     print("found \(String(format: "%.1f", 100 * result.foundRate)) %")
+    if result.seenRate < result.foundRate {
+        print("seen \(String(format: "%.1f", 100 * result.seenRate)) %, the rest placed by motion sensors: \(result.predictedError.description(unit: "px"))")
+    }
     print("outline error: \(result.cornerError.description(unit: "px"))")
     print("time per frame: \(ErrorStats(result.latency).description(unit: "ms"))")
     print("camera path ATE: \(path.ate.description(unit: "m"))")

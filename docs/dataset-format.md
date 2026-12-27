@@ -48,7 +48,7 @@ timestamp,gx,gy,gz,ax,ay,az
 12.340000000,0.001,-0.002,0.000,0.02,-9.80,0.10
 ```
 
-Gyroscope in rad/s and accelerometer in m/s², in the device frame, on the same clock as `frames.csv`. `DatasetReader.imu` returns them all.
+Gyroscope in rad/s and accelerometer in m/s², in device axes (x right, y up, z out of the screen, phone held upright), on the same clock as `frames.csv`. The reader turns the gyroscope into `Frame.motion` for a back camera whose sensor is turned by 90 degrees, as on iPhones. `DatasetReader.imu` returns them all.
 
 ## Other formats `--replay` understands
 

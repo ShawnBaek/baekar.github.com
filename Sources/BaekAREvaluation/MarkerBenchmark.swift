@@ -7,7 +7,10 @@ public struct MarkerBenchmark: Sendable {
         public var frames = 300
         /// Not scored: the tracker finds the markers first.
         public var warmupFrames = 30
-        public init(frames: Int = 300, warmupFrames: Int = 30) {
+        /// Whether the tracker may use the frames' orientation.
+        public var usesMotion = true
+        public init(frames: Int = 300, warmupFrames: Int = 30, usesMotion: Bool = true) {
+            self.usesMotion = usesMotion
             self.frames = frames
             self.warmupFrames = warmupFrames
         }
@@ -32,7 +35,12 @@ public struct MarkerBenchmark: Sendable {
     public var estimate: [TimedPose] = []
     public var reference: [TimedPose] = []
 
-    public var cornerError: ErrorStats { ErrorStats(samples.compactMap(\.error)) }
+    /// Of markers that were seen, not only placed by motion sensors.
+    public var cornerError: ErrorStats { ErrorStats(samples.filter { $0.mode != .predicted }.compactMap(\.error)) }
+    public var predictedError: ErrorStats { ErrorStats(samples.filter { $0.mode == .predicted }.compactMap(\.error)) }
+    public var seenRate: Double {
+        samples.isEmpty ? 0 : Double(samples.filter { $0.mode == .detected || $0.mode == .tracked }.count) / Double(samples.count)
+    }
     public var foundRate: Double { samples.isEmpty ? 0 : Double(samples.filter { $0.error != nil }.count) / Double(samples.count) }
     public func samples(marker: Int) -> [Sample] { samples.filter { $0.marker == marker } }
 
@@ -47,7 +55,8 @@ public struct MarkerBenchmark: Sendable {
         let target = [Point2(-aspect / 2, -0.5), Point2(aspect / 2, -0.5), Point2(aspect / 2, 0.5), Point2(-aspect / 2, 0.5)]
         var lastPose: Pose?
         for index in 0..<(options.warmupFrames + options.frames) {
-            guard let frame = try source.next() else { break }
+            guard var frame = try source.next() else { break }
+            if !options.usesMotion { frame.motion = nil }
             let start = DispatchTime.now().uptimeNanoseconds
             let observations = tracker.process(frame)
             let milliseconds = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6

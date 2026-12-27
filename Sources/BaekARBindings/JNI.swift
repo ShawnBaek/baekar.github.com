@@ -48,11 +48,12 @@ public func jniStart(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) 
 @c(Java_com_baekar_engine_BaekAR_nativeProcess)
 public func jniProcess(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ gray: UnsafeRawPointer?,
                        _ width: Int32, _ height: Int32, _ stride: Int32, _ fx: Double, _ fy: Double,
-                       _ cx: Double, _ cy: Double, _ out: UnsafeRawPointer?) -> Int32 {
+                       _ cx: Double, _ cy: Double, _ motion: UnsafeRawPointer?, _ out: UnsafeRawPointer?) -> Int32 {
     guard let engine = pointer(handle),
           let pixels = address(env, gray, bytes: imageBytes(width, height, stride)) else { return -1 }
     let markers = Unmanaged<NativeEngine>.fromOpaque(engine).takeUnretainedValue().count
     guard let values = address(env, out, bytes: markers * valuesPerMarker * 4, elementSize: 4) else { return -1 }
     return baekarProcess(engine, pixels.assumingMemoryBound(to: UInt8.self), width, height, stride, fx, fy, cx, cy,
+                         address(env, motion, bytes: 12 * 8, elementSize: 8)?.assumingMemoryBound(to: Double.self),
                          values.assumingMemoryBound(to: Float.self))
 }

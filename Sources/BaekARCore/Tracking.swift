@@ -54,17 +54,20 @@ public struct Frame: Sendable {
     public var sequence: UInt64
     public var timestamp: Double
     public var intrinsics: Intrinsics?
+    /// From motion sensors, if known.
+    public var motion: CameraMotion?
     /// world_from_camera ground truth, if known.
     public var referencePose: Pose?
     /// Ground-truth marker outlines, for synthetic scenes.
     public var referenceMarkers: [Quad]
 
     public init(image: RGBImage, sequence: UInt64, timestamp: Double, intrinsics: Intrinsics? = nil,
-                referencePose: Pose? = nil, referenceMarkers: [Quad] = []) {
+                motion: CameraMotion? = nil, referencePose: Pose? = nil, referenceMarkers: [Quad] = []) {
         self.image = image
         self.sequence = sequence
         self.timestamp = timestamp
         self.intrinsics = intrinsics
+        self.motion = motion
         self.referencePose = referencePose
         self.referenceMarkers = referenceMarkers
     }
@@ -72,7 +75,15 @@ public struct Frame: Sendable {
 
 /// One marker in one frame.
 public struct MarkerObservation: Equatable, Sendable {
-    public enum Mode: Sendable { case lost, detected, tracked }
+    public enum Mode: Sendable {
+        case lost
+        /// Found by its features.
+        case detected
+        /// Followed from the previous frame.
+        case tracked
+        /// Not seen, but known a moment ago: placed by the motion sensors.
+        case predicted
+    }
     public var markerIndex: Int
     public var name: String
     public var mode: Mode

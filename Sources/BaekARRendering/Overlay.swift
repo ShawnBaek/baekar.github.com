@@ -7,7 +7,7 @@ public struct Color: Equatable, Sendable {
         self.g = g
         self.b = b
     }
-    public static let yellow = Color(255, 214, 10), white = Color(255, 255, 255)
+    public static let yellow = Color(255, 214, 10), white = Color(255, 255, 255), gray = Color(142, 142, 147)
     /// One per marker.
     public static let palette = [Color(0, 229, 160), Color(255, 99, 132), Color(64, 156, 255), Color(255, 159, 10),
                                  Color(191, 90, 242), Color(100, 210, 255), Color(255, 69, 58), Color(48, 209, 88)]
@@ -31,7 +31,7 @@ extension FrameResult {
             let p = q.points
             for i in 0..<4 { out.append(.line(p[i], p[(i + 1) % 4], color, width: width)) }
         }
-        for marker in markers { outline(marker.corners, Color.palette[marker.index % Color.palette.count], 2) }
+        for marker in markers { outline(marker.corners, marker.isPredicted ? .gray : Color.palette[marker.index % Color.palette.count], 2) }
 
         if let first = markers.first(where: { $0.index == 0 }) {
             for plane in scene.planes.sorted(by: { $0.center.z > $1.center.z }) {

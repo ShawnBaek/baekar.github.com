@@ -9,7 +9,7 @@ classDiagram
     class BaekARSession {
         +scene: PlaneScene
         +init(markers) throws
-        +update(image, camera, hand, press) FrameResult
+        +update(image, camera, motion, hand, gaze, press) FrameResult
     }
     class FrameResult {
         +markers: [TrackedMarker]
@@ -30,6 +30,11 @@ classDiagram
         +detect(reference, features, image) TrackState?
         +align(reference, homography, image) TrackState?
     }
+    class OrientationHistory {
+        +add(gyro, time)
+        +add(orientation, time)
+        +motion(time, exposure) CameraMotion?
+    }
     class PlanarPoseEstimator {
         +marker(width, height, corners, intrinsics, previous) Pose?
     }
@@ -42,6 +47,8 @@ classDiagram
     BaekARSession --> PinchGesture
     BaekARSession --> DragController
     BaekARSession ..> FrameResult
+    MarkerTracker ..> CameraMotion
+    OrientationHistory ..> CameraMotion
     MarkerTracking <|.. MarkerTracker
     MarkerTracker --> MarkerDetector
     MarkerTracker --> OpticalFlow
@@ -63,17 +70,24 @@ stateDiagram-v2
     tracked --> tracked: followed and aligned
     tracked --> lost: too few points agree
     detected --> lost: too few points agree
+    tracked --> predicted: not seen, sensors available
+    detected --> predicted: not seen, sensors available
+    predicted --> tracked: seen again at the expected place
+    predicted --> detected: found by its features
+    predicted --> lost: 15 frames without being seen, or out of view
 ```
 
 A marker lost in a frame is searched for in that same frame, so it can go straight back to `detected`.
 
 ## 3. `MarkerTracker.process`, step by step
 
-1. **Pyramid.** Build the frame at four sizes, for large movements.
-2. **Follow.** For each known marker, move up to 60 points from the last frame with optical flow. Fit a homography with RANSAC and ignore outliers.
-3. **Align.** Draw the marker as it should look there, compare it with the frame, and correct the homography. This removes drift.
-4. **Detect.** Only if a marker is missing: find features in the frame once, match them against every missing marker in parallel, then align. Every second attempt doubles the image to find small markers.
-5. **Commit.** Store the new states and the pyramid for the next frame.
+1. **Motion** (if given). From the turn since the last frame, compute where every pixel moved (a homography, K R K⁻¹), and from the turn during the exposure, how the picture is blurred.
+2. **Pyramid.** Build the frame at four sizes, for large movements.
+3. **Follow.** For each known marker, move up to 60 points from the last frame with optical flow, starting at the place the motion gives. Fit a homography with RANSAC and ignore outliers.
+4. **Align.** Draw the marker as it should look there, with the same motion blur, compare it with the frame, and correct the homography. This removes drift.
+5. **Predict.** If following fails and there is motion, align at the expected place with a wider search. If that fails too, keep the marker there as `predicted`.
+6. **Detect.** Only if a marker is missing: find features in the frame once, match them against every missing marker in parallel, then align. Every second attempt doubles the image to find small markers.
+7. **Commit.** Store the new states and the pyramid for the next frame.
 
 ## 4. Threads
 
@@ -94,10 +108,11 @@ A marker lost in a frame is searched for in that same frame, so it can go straig
 
 ```swift
 init(markers: [Marker]) throws(MarkerTrackerError)
-func update(_ gray: GrayImage, camera: Intrinsics? = nil, hand: HandLandmarks? = nil, press: Point2? = nil) -> FrameResult
+func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? = nil,
+            hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult
 ```
 
-**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking and pose, not dragging.
+**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking and pose, not dragging.
 
 ## 6. Errors
 
@@ -121,13 +136,15 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, hand: HandLandmarks? =
 
 ## 8. Tests
 
-- Synthetic camera with known truth: accuracy, recovery, ten markers.
+- Synthetic camera with known truth: accuracy, recovery, ten markers, fast turns with blur, occlusion.
 - The same engine through Swift, C and JNI.
 - CI on Linux, macOS and an Android emulator.
-- Not covered: real cameras, energy use, heat.
+- Not covered: real cameras and motion sensors, energy use, heat.
 
 ## 9. Known weak points
 
 - `BaekARSession` and `NativeEngine` (in the bindings) both turn outlines into poses. Dragging on Android would be the moment to share that code.
+- Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
+- `OrientationHistory` exists in Swift and in Kotlin. Both are small, but a fix must go into both.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.

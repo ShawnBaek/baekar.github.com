@@ -4,7 +4,8 @@
 import BaekARCore
 import BaekARVision
 
-/// Values written per marker: found (0 or 1), the four corners in pixels
+/// Values written per marker: found (0, 1, or 2 when only placed by motion
+/// sensors), the four corners in pixels
 /// (x, y, clockwise from the marker's top left), then camera_from_marker as a
 /// 3x4 row-major matrix. Marker units: marker height 1, origin at its centre,
 /// x right, y down, z into the marker.
@@ -36,11 +37,11 @@ final class NativeEngine {
     }
 
     /// The number of markers found, or nil before `start`.
-    func process(_ gray: GrayImage, _ camera: Intrinsics, out: UnsafeMutablePointer<Float>) -> Int? {
+    func process(_ gray: GrayImage, _ camera: Intrinsics, _ motion: CameraMotion?, out: UnsafeMutablePointer<Float>) -> Int? {
         guard let tracker else { return nil }
         sequence += 1
         var found = 0
-        for (i, o) in tracker.process(gray: gray, sequence: sequence).enumerated() {
+        for (i, o) in tracker.process(gray: gray, sequence: sequence, camera: camera, motion: motion).enumerated() {
             let values = out + i * valuesPerMarker
             for k in 0..<valuesPerMarker { values[k] = 0 }
             let image = markers[i].image
@@ -48,7 +49,7 @@ final class NativeEngine {
                                                    intrinsics: camera, previous: poses[i]) : nil
             guard let pose = poses[i] else { continue }
             found += 1
-            values[0] = 1
+            values[0] = o.mode == .predicted ? 2 : 1
             for (k, p) in o.corners.points.enumerated() {
                 values[1 + 2 * k] = Float(p.x)
                 values[2 + 2 * k] = Float(p.y)
@@ -70,6 +71,16 @@ extension GrayImage {
             for y in 0..<height { (out.baseAddress! + y * width).initialize(from: base + y * stride, count: width) }
             count = width * height
         })
+    }
+}
+
+extension CameraMotion {
+    /// From world_from_camera (3x3, row-major) and the turn during the exposure.
+    /// nil unless the matrix is a rotation.
+    init?(_ v: UnsafePointer<Double>) {
+        let r = Mat3((0..<9).map { v[$0] }), turn = Vec3(v[9], v[10], v[11]), e = r * r.transpose
+        guard abs(e.trace - 3) < 0.01, abs(r.determinant - 1) < 0.01, turn.length < 1 else { return nil }
+        self.init(orientation: r, turnDuringExposure: turn)
     }
 }
 
@@ -108,9 +119,9 @@ func status(_ error: MarkerTrackerError?) -> Int32 {
 @c(baekar_process)
 public func baekarProcess(_ handle: UnsafeMutableRawPointer, _ gray: UnsafePointer<UInt8>?, _ width: Int32, _ height: Int32,
                           _ stride: Int32, _ fx: Double, _ fy: Double, _ cx: Double, _ cy: Double,
-                          _ out: UnsafeMutablePointer<Float>) -> Int32 {
+                          _ motion: UnsafePointer<Double>?, _ out: UnsafeMutablePointer<Float>) -> Int32 {
     guard let image = GrayImage(copying: gray, width: Int(width), height: Int(height), stride: Int(stride)), fx > 0, fy > 0
     else { return -1 }
     let camera = Intrinsics(fx: fx, fy: fy, cx: cx, cy: cy, width: Int(width), height: Int(height))
-    return Int32(engine(handle).process(image, camera, out: out) ?? -1)
+    return Int32(engine(handle).process(image, camera, motion.flatMap(CameraMotion.init), out: out) ?? -1)
 }

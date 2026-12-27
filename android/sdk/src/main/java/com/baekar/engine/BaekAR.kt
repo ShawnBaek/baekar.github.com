@@ -24,8 +24,11 @@ data class CameraIntrinsics(val fx: Double, val fy: Double, val cx: Double, val 
  * @property corners x0, y0 ... x3, y3 in frame pixels, clockwise from the marker's top left.
  * @property pose camera_from_marker, 3 rows of 4, row by row. The marker is 1 high, its origin is
  *   the centre, x runs right, y down and z into the marker. The camera looks along z.
+ * @property isPredicted not seen in this frame (covered, blurred), but placed by the motion sensors where
+ *   it was a moment ago. Good for drawing, not for measuring.
  */
-class TrackedMarker(val index: Int, val name: String, val corners: FloatArray, val pose: FloatArray)
+class TrackedMarker(val index: Int, val name: String, val corners: FloatArray, val pose: FloatArray,
+                    val isPredicted: Boolean = false)
 
 /**
  * Finds and follows markers in camera frames, on the device.
@@ -41,6 +44,7 @@ class TrackedMarker(val index: Int, val name: String, val corners: FloatArray, v
 class BaekAR(markers: List<Marker>) : AutoCloseable {
     private val names = markers.map { it.name }
     private val out = ByteBuffer.allocateDirect(maxOf(1, markers.size) * VALUES * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val sensors = ByteBuffer.allocateDirect(12 * 8).order(ByteOrder.nativeOrder()).asDoubleBuffer()
     private var handle = nativeCreate()
 
     init {
@@ -63,17 +67,25 @@ class BaekAR(markers: List<Marker>) : AutoCloseable {
     /**
      * @param gray 8-bit brightness in a direct buffer, such as the Y plane of a YUV_420_888 image.
      * @param stride bytes per row.
+     * @param motion from [MotionTracker]. Keeps markers through fast turns, motion blur and short
+     *   occlusion. Needs the right [camera].
      */
     fun process(gray: ByteBuffer, width: Int, height: Int, stride: Int = width,
-                camera: CameraIntrinsics = CameraIntrinsics.typical(width, height)): List<TrackedMarker> {
+                camera: CameraIntrinsics = CameraIntrinsics.typical(width, height),
+                motion: CameraMotion? = null): List<TrackedMarker> {
         check(handle != 0L) { "this BaekAR is closed" }
         require(gray.isDirect) { "gray must be a direct buffer" }
-        val found = nativeProcess(handle, gray, width, height, stride, camera.fx, camera.fy, camera.cx, camera.cy, out)
+        if (motion != null) {
+            sensors.clear()
+            sensors.put(motion.orientation).put(motion.turnDuringExposure)
+        }
+        val found = nativeProcess(handle, gray, width, height, stride, camera.fx, camera.fy, camera.cx, camera.cy,
+                                  if (motion != null) sensors else null, out)
         require(found >= 0) { "gray holds fewer than $width x $height pixels with a stride of $stride" }
         if (found == 0) return emptyList()
         return names.indices.filter { out.get(it * VALUES) != 0f }.map { i ->
             fun values(from: Int, count: Int) = FloatArray(count) { out.get(i * VALUES + from + it) }
-            TrackedMarker(i, names[i], values(1, 8), values(9, 12))
+            TrackedMarker(i, names[i], values(1, 8), values(9, 12), out.get(i * VALUES) == 2f)
         }
     }
 
@@ -96,7 +108,8 @@ class BaekAR(markers: List<Marker>) : AutoCloseable {
     private external fun nativeAddMarker(handle: Long, gray: ByteBuffer, width: Int, height: Int, stride: Int): Int
     private external fun nativeStart(handle: Long): Int
     private external fun nativeProcess(handle: Long, gray: ByteBuffer, width: Int, height: Int, stride: Int,
-                                       fx: Double, fy: Double, cx: Double, cy: Double, out: java.nio.FloatBuffer): Int
+                                       fx: Double, fy: Double, cx: Double, cy: Double,
+                                       motion: java.nio.DoubleBuffer?, out: java.nio.FloatBuffer): Int
 
     private companion object {
         const val VALUES = 21  // BAEKAR_VALUES_PER_MARKER

@@ -7,11 +7,18 @@ import Foundation
 /// The id of the plane that shows --content or --window.
 let contentID = 1
 
+/// Direction of the head in radians, as in CMAttitude.
+struct HeadAttitude: Equatable, Sendable {
+    var yaw: Double
+    var pitch: Double
+}
+
 /// Input, session and recording: everything the window and the headless run share.
 final class FramePipeline {
     private let session: BaekARSession
     private let recorder: DatasetWriter?
     let markerImages: [RGBImage]
+    private var headPointer = HeadPointer()
 
     init(_ options: Options) throws {
         var markers: [BaekARSession.Marker] = [], images: [RGBImage] = []
@@ -39,7 +46,7 @@ final class FramePipeline {
         session.scene.add(ContentPlane(id: contentID, center: Vec3(0, 0, -0.1), width: height * aspect, height: height))
     }
 
-    func process(_ frame: Frame, hand: HandLandmarks? = nil, press: Point2? = nil) throws -> FrameResult {
+    func process(_ frame: Frame, hand: HandLandmarks? = nil, head: HeadAttitude? = nil, press: Point2? = nil) throws -> FrameResult {
         let gray = frame.image.gray
         if let recorder {
             let png = PNGEncoder.encodeRGB8(width: gray.width, height: gray.height, pixels: frame.image.pixels)
@@ -47,7 +54,8 @@ final class FramePipeline {
                                              intrinsics: frame.intrinsics ?? .typical(width: gray.width, height: gray.height),
                                              depth: nil, pose: frame.referencePose))
         }
-        return session.update(gray, camera: frame.intrinsics, hand: hand, press: press)
+        let gaze = head.map { headPointer.update(yaw: $0.yaw, pitch: $0.pitch, width: gray.width, height: gray.height) }
+        return session.update(gray, camera: frame.intrinsics, motion: frame.motion, hand: hand, gaze: gaze, press: press)
     }
 
     func finish() throws { try recorder?.finish() }

@@ -37,6 +37,23 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(try reader.depth(at: 1)?.values, [1500, 0])
     }
 
+    /// The phone turns about the axis out of its screen; the camera looks the
+    /// other way, so for it the turn has the opposite sign.
+    func testMotionFromIMU() throws {
+        let writer = try DatasetWriter(directory: directory, device: "phone", poseSource: "none")
+        let k = Intrinsics(fx: 10, fy: 10, cx: 4, cy: 3, width: 8, height: 6)
+        let png = PNGEncoder.encodeRGB8(width: 8, height: 6, pixels: [UInt8](repeating: 9, count: 144))
+        for time in [1.0, 1.1, 3.0] {
+            try writer.append(DatasetFrame(timestamp: time, rgb: EncodedImage(data: png, fileExtension: "png"), intrinsics: k, depth: nil, pose: nil))
+        }
+        try writer.append(imu: (0..<60).map { ImuSample(timestamp: 0.9 + Double($0) * 0.005, gyro: (0, 0, 2), accel: (0, 0, 0)) })
+        try writer.finish()
+        let reader = try DatasetReader(directory: directory)
+        let a = try XCTUnwrap(reader.next()?.motion).orientation, b = try XCTUnwrap(reader.next()?.motion).orientation
+        XCTAssertLessThan(((a.transpose * b).rotationVector - Vec3(0, 0, -0.2)).length, 1e-6)
+        XCTAssertNil(try reader.next()?.motion, "no readings at that time")
+    }
+
     func testRejectsPathsOutsideTheDataset() throws {
         try write()
         let table = directory.appendingPathComponent("frames.csv")

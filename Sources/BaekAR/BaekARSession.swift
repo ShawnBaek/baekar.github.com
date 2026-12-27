@@ -21,6 +21,9 @@ public struct TrackedMarker: Equatable, Sendable {
     public var pose: Pose
     /// Marker width in the same units (its height is 1).
     public var aspect: Double
+    /// Not seen in this frame (covered, blurred), but placed by the motion
+    /// sensors where it was a moment ago. Good for drawing, not for measuring.
+    public var isPredicted: Bool
 }
 
 /// Everything known about one frame. All parts belong to the same frame.
@@ -30,7 +33,7 @@ public struct FrameResult: Sendable {
     /// Found markers, in the order they were given to the session.
     public var markers: [TrackedMarker]
     public var hand: HandLandmarks?
-    /// Where the user points: the pressed mouse or touch, else the index fingertip.
+    /// Where the user points: the pressed mouse or touch, else the gaze, else the index fingertip.
     public var pointer: Point2?
     public var isPressed: Bool
     /// Content on the first marker.
@@ -66,24 +69,30 @@ public final class BaekARSession {
     /// - Parameters:
     ///   - camera: intrinsics of `gray`; without them a typical camera is assumed,
     ///     which gives right outlines and roughly right distances.
+    ///   - motion: what the motion sensors say about the camera, from
+    ///     `OrientationHistory`. Keeps markers through fast turns, motion blur
+    ///     and short occlusion. Needs the right `camera`.
     ///   - hand: joints from a hand detector, in pixels of `gray`. A pinch drags.
+    ///   - gaze: where the user looks, for example from `HeadPointer`. A pinch
+    ///     then drags what is looked at, wherever the hand is.
     ///   - press: position of a mouse button or finger that is held down.
-    public func update(_ gray: GrayImage, camera: Intrinsics? = nil, hand: HandLandmarks? = nil,
-                       press: Point2? = nil) -> FrameResult {
+    public func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? = nil,
+                       hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult {
         sequence += 1
         let camera = camera ?? .typical(width: gray.width, height: gray.height)
         var found: [TrackedMarker] = []
-        for (i, o) in tracker.process(gray: gray, sequence: sequence).enumerated() {
+        for (i, o) in tracker.process(gray: gray, sequence: sequence, camera: camera, motion: motion).enumerated() {
             let image = markers[i].image
             poses[i] = o.found ? PlanarPoseEstimator.marker(width: image.width, height: image.height, corners: o.corners,
                                                    intrinsics: camera, previous: poses[i]) : nil
             guard let pose = poses[i] else { continue }
             found.append(TrackedMarker(index: i, name: o.name, corners: o.corners, pose: pose,
-                                       aspect: Double(image.width - 1) / Double(image.height - 1)))
+                                       aspect: Double(image.width - 1) / Double(image.height - 1),
+                                       isPredicted: o.mode == .predicted))
         }
 
         let pinching = pinch.update(hand)
-        let pointer = press ?? hand?.joints[.indexTip].flatMap { $0.confidence >= pinch.minimumConfidence ? $0.position : nil }
+        let pointer = press ?? gaze ?? hand?.joints[.indexTip].flatMap { $0.confidence >= pinch.minimumConfidence ? $0.position : nil }
         let ray = pointer.map { p -> Vec3 in
             let n = camera.normalized(p)
             return Vec3(n.x, n.y, 1)

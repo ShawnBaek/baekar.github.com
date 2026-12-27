@@ -14,6 +14,13 @@ struct ReferenceMarker: Sendable {
 struct TrackState: Sendable {
     var homography: Mat3
     var inliers: Int
+    /// Frames since the marker was last seen.
+    var unseen = 0
+    /// The part of the marker, 0...1, that its matched points span. Corners far
+    /// outside that part are extrapolated and can be badly off.
+    var coverage = 1.0
+    /// Middle of the matched points, in marker pixels.
+    var center = Point2(0, 0)
 }
 
 /// Finds one marker in one frame. Holds no state, so markers can be searched
@@ -28,7 +35,7 @@ struct MarkerDetector: Sendable {
         self.minimumInliers = minimumInliers
     }
 
-    func detect(_ reference: ReferenceMarker, _ features: Features, _ gray: GrayImage) -> TrackState? {
+    func detect(_ reference: ReferenceMarker, _ features: Features, _ gray: GrayImage, blur: [Mat3]) -> TrackState? {
         let matches = matchFeatures(reference.features, features)
         guard matches.count >= minimumMatches,
               let fit = Homography.fit(from: matches.map { reference.features.points[$0.query] },
@@ -36,7 +43,7 @@ struct MarkerDetector: Sendable {
               fit.inliers.count >= minimumInliers,
               isPlausible(reference.outline.map(fit.homography.project), gray) else { return nil }
         // The marker image has the last word on whether this is the marker.
-        return align(reference, fit.homography, gray, passes: 3)
+        return align(reference, fit.homography, gray, blur: blur, passes: 3)
     }
 
     func isPlausible(_ q: Quad, _ gray: GrayImage) -> Bool {
@@ -62,9 +69,14 @@ struct MarkerDetector: Sendable {
 
     /// Improves `h` by comparing the frame with the marker drawn under `h`.
     /// nil when the frame does not show the marker there.
-    func align(_ reference: ReferenceMarker, _ h: Mat3, _ gray: GrayImage, passes: Int) -> TrackState? {
+    ///
+    /// - Parameters:
+    ///   - blur: moments of the exposure (`Intrinsics.blur`); the marker is
+    ///     drawn with the same motion blur as the frame.
+    ///   - levels: more of them find the marker from further away.
+    func align(_ reference: ReferenceMarker, _ h: Mat3, _ gray: GrayImage, blur: [Mat3], passes: Int, levels: Int = 1) -> TrackState? {
         var h = h
-        var inliers = 0
+        var used: [Point2] = []
         for _ in 0..<passes {
             let q = reference.outline.map(h.project), margin = 8.0
             let x0 = Int(max(0, (q.points.map { $0.x }.min()! - margin).rounded(.down)))
@@ -72,14 +84,15 @@ struct MarkerDetector: Sendable {
             let x1 = Int(min(Double(gray.width), q.points.map { $0.x }.max()! + margin))
             let y1 = Int(min(Double(gray.height), q.points.map { $0.y }.max()! + margin))
             guard x1 - x0 >= 24, y1 - y0 >= 24, let inverse = h.inverse else { return nil }
-            let drawn = renderMarker(reference, inverse, x0, y0, x1 - x0, y1 - y0)
+            let drawn = blur.isEmpty ? renderMarker(reference, inverse, x0, y0, x1 - x0, y1 - y0)
+                : renderBlurred(reference, blur.compactMap { ($0 * h).inverse }, x0, y0, x1 - x0, y1 - y0)
             let seen = crop(gray, x0, y0, x1 - x0, y1 - y0)
             let origin = Point2(Double(x0), Double(y0))
 
             let points = visible(reference, h, gray, limit: 100, margin: 7)
             guard points.count >= minimumMatches else { return nil }
             let positions = points.map { h.project($0) - origin }
-            let moved = alignment.track(positions, from: ImagePyramid(drawn, levels: 1), to: ImagePyramid(seen, levels: 1))
+            let moved = alignment.track(positions, from: ImagePyramid(drawn, levels: levels), to: ImagePyramid(seen, levels: levels))
             var source: [Point2] = [], found: [Point2] = []
             for (point, position) in zip(points, moved) {
                 if let position { source.append(point); found.append(position + origin) }
@@ -89,9 +102,17 @@ struct MarkerDetector: Sendable {
                   fit.inliers.count >= minimumMatches, fit.inliers.count * 2 >= source.count,
                   isPlausible(reference.outline.map(fit.homography.project), gray) else { return nil }
             h = Homography.refine(fit.homography, source, found, indices: fit.inliers, huberWidth: 0.4)
-            inliers = fit.inliers.count
+            used = fit.inliers.map { source[$0] }
         }
-        return isPlausible(reference.outline.map(h.project), gray) ? TrackState(homography: h, inliers: inliers) : nil
+        guard isPlausible(reference.outline.map(h.project), gray), let first = used.first else { return nil }
+        var low = first, high = first
+        for p in used {
+            low = Point2(min(low.x, p.x), min(low.y, p.y))
+            high = Point2(max(high.x, p.x), max(high.y, p.y))
+        }
+        return TrackState(homography: h, inliers: used.count,
+                          coverage: (high.x - low.x) * (high.y - low.y) / max(1, reference.outline.signedArea),
+                          center: (low + high) * 0.5)
     }
 
     private func crop(_ g: GrayImage, _ x0: Int, _ y0: Int, _ w: Int, _ h: Int) -> GrayImage {
@@ -99,6 +120,15 @@ struct MarkerDetector: Sendable {
         out.reserveCapacity(w * h)
         for y in y0..<(y0 + h) { out += g.pixels[(y * g.width + x0)..<(y * g.width + x0 + w)] }
         return GrayImage(width: w, height: h, pixels: out)
+    }
+
+    /// The mean of the marker's pictures at several moments.
+    private func renderBlurred(_ reference: ReferenceMarker, _ inverses: [Mat3], _ x0: Int, _ y0: Int, _ w: Int, _ h: Int) -> GrayImage {
+        let pictures = parallelMap(inverses.count) { renderMarker(reference, inverses[$0], x0, y0, w, h).pixels }
+        var sum = [UInt16](repeating: UInt16(pictures.count / 2), count: w * h)
+        for p in pictures { for i in 0..<(w * h) { sum[i] &+= UInt16(p[i]) } }
+        let count = UInt16(max(1, pictures.count))
+        return GrayImage(width: w, height: h, pixels: sum.map { UInt8($0 / count) })
     }
 
     /// The marker as it appears in the frame region, from the pyramid level

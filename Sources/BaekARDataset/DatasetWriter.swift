@@ -57,7 +57,7 @@ public struct DatasetFrame: Sendable {
 
 public struct ImuSample: Sendable {
     public var timestamp: Double  // seconds, same clock as frames
-    public var gyro: (x: Double, y: Double, z: Double)  // rad/s, device frame
+    public var gyro: (x: Double, y: Double, z: Double)  // rad/s, device axes: x right, y up, z out of the screen in portrait
     public var accel: (x: Double, y: Double, z: Double)  // m/s^2, device frame
 
     public init(timestamp: Double, gyro: (Double, Double, Double), accel: (Double, Double, Double)) {
