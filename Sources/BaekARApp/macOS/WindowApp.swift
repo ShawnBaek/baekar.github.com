@@ -58,7 +58,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
 
         // The pipeline belongs to the worker until the worker has stopped.
         nonisolated(unsafe) let tracking = pipeline
-        let usesHand = options.hand
+        let usesHand = options.hand && options.handModel == nil
         worker = LatestFrameWorker { input in
             let c = controls.value, image = input.frame.image
             if let aspect = c.contentAspect { tracking.addContent(aspect: aspect) }

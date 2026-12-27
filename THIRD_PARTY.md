@@ -12,6 +12,15 @@ None, apart from Apple and Android system frameworks. `assets/marker/baekar.png`
 |---|---|
 | `assets/image/` | Marker photos from the 2012 project. Some show people; confirm consent before redistributing outside this repository. |
 
+## Models
+
+Not part of the repository or the library; whoever uses them downloads and converts them (`tools/models`).
+
+| Model | License | Used for |
+|---|---|---|
+| [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker), Google | Apache-2.0, as its model card says | `HandTracker` |
+| [XFeat](https://github.com/verlab/accelerated_features), VeRLab, UFMG | Apache-2.0 | Measuring only (`LearnedFeatureDetector`) |
+
 ## Measurements
 
 Not part of the repository; downloaded by whoever repeats them.

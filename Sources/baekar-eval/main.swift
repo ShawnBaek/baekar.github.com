@@ -14,6 +14,8 @@ Usage:
   baekar-eval odometry [DIR | --path orbit|walk|wall] [--frames N] [--noise SIGMA] [--no-motion] --out DIR
   baekar-eval memory [DIR | --path orbit|walk|wall] [--map FILE] [--save FILE] [--frames N] [--noise SIGMA]
               [--return DIR|PATH [--brightness FACTOR] [--start SECONDS]] [--no-motion] --out DIR
+  baekar-eval features [--network FILE] [--recording DIR] [IMAGE ...]
+  baekar-eval hand --network FILE --out DIR IMAGE [IMAGE ...]
   baekar-eval language --server http://127.0.0.1:PORT [--practice] --out DIR
   baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
   baekar-eval dataset DIR [--marker IMAGE ...]
@@ -182,6 +184,92 @@ func runMemory(_ arguments: [String]) throws {
     if let file = a.values["--save"]?.last { try Data(bytes).write(to: URL(fileURLWithPath: file)) }
 }
 
+func loadDetector(_ path: String) throws -> LearnedFeatureDetector {
+    guard let network = NeuralNetwork([UInt8](try Data(contentsOf: URL(fileURLWithPath: path)))) else {
+        throw UsageError(description: "\(path) is not a network file")
+    }
+    return LearnedFeatureDetector(network: network)
+}
+
+func runFeatures(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--network", "--recording"])
+    var matcher = FeatureBenchmark.binary()
+    if let path = a.values["--network"]?.last {
+        matcher = FeatureBenchmark.learned(try loadDetector(path))
+    }
+    // Time for one pair: two pictures described, then matched.
+    var times: [Double] = []
+    let inner = matcher
+    matcher = { a, b in
+        let start = ContinuousClock.now
+        defer { times.append((ContinuousClock.now - start) / .milliseconds(1)) }
+        return inner(a, b)
+    }
+    var rows = FeatureBenchmark.run(images: try a.rest.map { try ImageFile.load($0).gray }, matcher: matcher)
+    if let path = a.values["--recording"]?.last {
+        let reader = try DatasetReader(directory: URL(fileURLWithPath: path))
+        var frames: [Frame] = [], pairs: [(name: String, a: Int, b: Int)] = []
+        while let frame = try reader.next() { frames.append(frame) }
+        for gap in [10, 20, 30] {
+            for i in stride(from: 0, to: frames.count - gap, by: 50) { pairs.append(("\(gap) frames later", i, i + gap)) }
+        }
+        // The same place much later, from a similar and from another direction.
+        for i in stride(from: 0, to: frames.count, by: 10) {
+            for (name, angles) in [("back, same direction", 0.0..<30), ("back, turned", 30.0..<90), ("back, facing the other way", 90.0..<181)] {
+                guard let p = frames[i].referencePose, let j = frames.indices.first(where: { j in
+                    guard j > i + 200, let q = frames[j].referencePose else { return false }
+                    let distance = (p.t - q.t).length
+                    return distance > 0.3 && distance < 4 && angles.contains((p.r.transpose * q.r).rotationAngleDegrees)
+                }) else { continue }
+                pairs.append((name, i, j))
+            }
+        }
+        rows += FeatureBenchmark.run(frames: frames, pairs: pairs, matcher: matcher)
+    }
+    for r in rows where r.pairs > 0 {
+        let name = r.name.padding(toLength: 28, withPad: " ", startingAt: 0)
+        print("\(name) solved \(r.solved)/\(r.pairs), correct \(r.correct / r.pairs) per pair, \(100 * r.correct / max(1, r.matches)) % of the matches")
+    }
+    if !times.isEmpty { print("\(Int(times.sorted()[times.count / 2])) ms per pair") }
+}
+
+func runHand(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--network", "--out"])
+    guard let tracker = HandTracker([UInt8](try Data(contentsOf: URL(fileURLWithPath: try a.one("--network"))))) else {
+        throw UsageError(description: "--network is not a file of tools/models/convert_hand.py")
+    }
+    let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    for path in a.rest {
+        var image = try ImageFile.load(path)
+        tracker.reset()
+        var times: [Double] = [], hand: HandLandmarks?
+        for _ in 0..<5 {
+            let start = ContinuousClock.now
+            hand = tracker.update(image)
+            times.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        print("\(name): \(hand == nil ? "no hand" : "hand, sure \(String(format: "%.2f", hand!.joints[.wrist]!.confidence))"), first picture \(Int(times[0])) ms, then \(Int(times[4])) ms")
+        guard let hand else { continue }
+        let thickness = max(1, image.width / 300)
+        for (from, to) in HandLandmarks.bones {
+            guard let p = hand.joints[from]?.position, let q = hand.joints[to]?.position else { continue }
+            let steps = max(1, Int(p.distance(to: q)))
+            for i in 0...steps {
+                let r = p + (q - p) * (Double(i) / Double(steps))
+                for y in Int(r.y) - thickness...Int(r.y) + thickness {
+                    for x in Int(r.x) - thickness...Int(r.x) + thickness where x >= 0 && y >= 0 && x < image.width && y < image.height {
+                        let k = 3 * (y * image.width + x)
+                        image.pixels[k..<k + 3] = [0, 255, 80]
+                    }
+                }
+            }
+        }
+        try PNGEncoder.encodeRGB8(width: image.width, height: image.height, pixels: image.pixels).write(to: out.appendingPathComponent("\(name).png"))
+    }
+}
+
 func runLanguage(_ arguments: [String]) throws {
     let a = try Arguments(arguments, options: ["--server", "--out"], flags: ["--practice"]), out = try a.one("--out")
     func f(_ x: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", x) }
@@ -244,6 +332,8 @@ do {
     case "markers": try runMarkers(Array(arguments.dropFirst()))
     case "odometry": try runOdometry(Array(arguments.dropFirst()))
     case "memory": try runMemory(Array(arguments.dropFirst()))
+    case "features": try runFeatures(Array(arguments.dropFirst()))
+    case "hand": try runHand(Array(arguments.dropFirst()))
     case "language": try runLanguage(Array(arguments.dropFirst()))
     case "trajectory": try runTrajectory(Array(arguments.dropFirst()))
     case "dataset": try runDataset(Array(arguments.dropFirst()))

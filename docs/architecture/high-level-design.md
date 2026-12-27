@@ -52,19 +52,25 @@ flowchart TB
         odometry --> scale
         pose["PlanarPoseEstimator<br/>where are they in 3D?"]
         interaction["PinchGesture, DragController<br/>what does the user do with them?"]
+        hand["HandTracker<br/>where are the joints of the hand?"]
+        network["NeuralNetwork<br/>runs a model file"]
+        hand --> network
     end
     core["BaekARCore: images, vectors, poses"]
     demo --> session
     android --> bindings
     session --> tracker & pose & interaction
-    bindings --> tracker & pose & odometry & scale & memory & tools
+    bindings --> tracker & pose & odometry & scale & memory & tools & hand
+    demo --> hand
     engine --> core
 ```
 
 | Component | Its one job | Does not know about |
 |---|---|---|
 | `CameraCapture`, `DatasetReader`, `SyntheticFrameSource` | Produce frames | Tracking |
-| `VisionHandDetector` | Image to 21 hand joints | What a pinch is |
+| `VisionHandDetector` | Image to 21 hand joints, with Apple Vision | What a pinch is |
+| `HandTracker` | Images to 21 hand joints over time, with its own networks, on every platform | What a pinch is |
+| `NeuralNetwork` | Run a trained network from a file: numbers in, numbers out | What the numbers mean |
 | `OrientationHistory` | Sensor readings to the camera's orientation and turn at the time of a frame | Images, markers |
 | `HeadphoneMotion`, `HeadPointer` | Read the headphones; head direction to a pointer in the frame | Content |
 | `MotionTracker` (Kotlin) | Read the phone's sensors; the same answer as `OrientationHistory` | Images |

@@ -28,7 +28,7 @@ A language model on the device then reads this memory. It can answer "where did 
 | **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | `VisualOdometry` with keyframes, bundle adjustment and gyroscope, and `ScaleEstimator` for metres from the accelerometer, are done and measured on KITTI. Open: turning on the spot, a hand-held phone, TUM RGB-D and EuRoC (their servers are blocked here) |
 | **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | `SpatialMemory` is done and measured on a KITTI loop. Open: a hand-held phone, places that change, refining the whole map, keyframe work off the frame's thread |
 | **M4 Language model** | The memory as text and as tools a model can call (`find`, `place`, `move`, `describe`) | `SpatialTools` is done and measured with five models on a server's CPU (README). Open: speed, energy and heat on a phone; Apple's model on a real device; speech |
-| **M5 Learned vision** | Learned features and matching where they beat S1 on the phone; depth; hand tracking on Android and Linux | |
+| **M5 Learned vision** | Learned features and matching where they beat S1 on the phone; depth; hand tracking on Android and Linux | `NeuralNetwork` and `HandTracker` are done. XFeat was measured and not adopted: it recognized no more places than S1 (README). Open: hands on a real phone, XFeat again in a real room, depth |
 | **M6 Splats** | 3D Gaussian Splatting: show a remembered place, trained or predicted on the phone | |
 
 ### M1: what AirPods can and cannot do

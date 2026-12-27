@@ -182,3 +182,22 @@ public func jniMemoryTell(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: In
           let b = address(env, value, bytes: Int(valueLength))?.assumingMemoryBound(to: UInt8.self), b[Int(valueLength) - 1] == 0 else { return -1 }
     return isTool != 0 ? baekarMemoryCallTool(memory, a, b) : Int64(baekarMemorySetNote(memory, a, b))
 }
+
+/// 0 when the bytes are not a hand model.
+@c(Java_com_baekar_engine_HandTracker_nativeCreate)
+public func jniHandCreate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ model: UnsafeRawPointer?, _ length: Int32) -> Int64 {
+    guard length > 0, let bytes = address(env, model, bytes: Int(length)) else { return 0 }
+    return Int64(Int(bitPattern: baekarHandCreate(bytes.assumingMemoryBound(to: UInt8.self), Int64(length))))
+}
+
+@c(Java_com_baekar_engine_HandTracker_nativeDestroy)
+public func jniHandDestroy(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) { baekarHandDestroy(pointer(handle)) }
+
+@c(Java_com_baekar_engine_HandTracker_nativeUpdate)
+public func jniHandUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ pixels: UnsafeRawPointer?, _ width: Int32,
+                          _ height: Int32, _ stride: Int32, _ channels: Int32, _ out: UnsafeRawPointer?) -> Int32 {
+    guard let tracker = pointer(handle), width > 0, height > 0, (1...4).contains(channels),
+          let bytes = address(env, pixels, bytes: (Int(height) - 1) * Int(stride) + Int(width) * Int(channels)),
+          let values = address(env, out, bytes: 42 * 4, elementSize: 4) else { return -1 }
+    return baekarHandUpdate(tracker, bytes.assumingMemoryBound(to: UInt8.self), width, height, stride, channels, values.assumingMemoryBound(to: Float.self))
+}

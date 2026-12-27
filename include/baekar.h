@@ -71,6 +71,17 @@ void baekar_scale_add(void *scale, double time, double x, double y, double z);
  * Returns 0 while it is not known. */
 int32_t baekar_scale_update(void *scale, double time, const float *world_from_camera, double out[5]);
 
+/* The 21 joints of one hand. One object, one thread at a time. `model` holds the
+ * bytes of a file made by tools/models/convert_hand.py; NULL when they are not. */
+void *baekar_hand_create(const uint8_t *model, int64_t length);
+void baekar_hand_destroy(void *hand);
+/* `pixels` has 4 (RGBA), 3 (RGB) or 1 (grey) channels of 8 bits, `stride` bytes
+ * per row. Returns 1 when there is a hand; `out` then receives x and y of each
+ * joint in pixels: the wrist, then four per finger from thumb to little finger,
+ * each ending at the tip. Returns 0 without a hand and -1 for bad input. */
+int32_t baekar_hand_update(void *hand, const uint8_t *pixels, int32_t width, int32_t height, int32_t stride,
+                           int32_t channels, float out[42]);
+
 /* Places that are remembered: finds the camera where it has been before, now
  * or on another day. It includes odometry and the search for real sizes, so
  * use it instead of those. One object, one thread at a time.

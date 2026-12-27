@@ -124,6 +124,30 @@ let session = LanguageModelSession(tools: tools, instructions: prompt)
 let answer = try await session.respond(to: "Where did I leave the recipe?").content
 ```
 
+### Hands
+
+`HandTracker` finds the 21 joints of one hand in pure Swift, on every platform. On Apple systems you can use Vision instead. The model is a separate file (7.7 MB) that you make once from Google's MediaPipe Hands (Apache-2.0):
+
+```bash
+curl -LO https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+```
+
+```bash
+python3 -I tools/models/convert_hand.py hand_landmarker.task hand.baekarnet
+```
+
+```swift
+let tracker = HandTracker(modelBytes)!       // [UInt8] of hand.baekarnet; nil when it is another file
+
+// For every frame, in colour:
+let hand = tracker.update(image)             // RGBImage in, HandLandmarks? out
+let result = session.update(image.gray, camera: intrinsics, hand: hand)  // pinch to drag content
+```
+
+- It searches the whole picture only while there is no hand; after that it looks where the hand was. Call `reset()` when the camera changes.
+- In Kotlin: `HandTracker(bytes).update(buffer, width, height, stride, channels = 4)`. In C: `baekar_hand_create` and `baekar_hand_update`.
+- Try it on photos: `swift run -c release baekar-eval hand --network hand.baekarnet --out report photo.jpg`.
+
 ### Without a marker
 
 `VisualOdometry` follows the camera through a place it has never seen:
@@ -206,7 +230,7 @@ ar.close()
 | Tools for a language model | yes | yes | yes | yes |
 | Real sizes without a marker | no accelerometer | yes | bring readings | yes |
 | Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
-| Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
+| Hand joints (`HandTracker`, with a model file) | yes, or Apple Vision | yes, or Apple Vision | yes | yes |
 | Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
 
 CI builds all of these and runs them on Linux, a Mac and an Android emulator, with synthetic frames. Real cameras, hands and window capture still have to be checked on devices.
@@ -215,8 +239,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 412 KB | 210 KB |
-| x86-64, Embedded Swift, needs only libc | 543 KB | 244 KB |
+| arm64, Embedded Swift, needs only libc | 445 KB | 230 KB |
+| x86-64, Embedded Swift, needs only libc | 576 KB | 266 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -300,6 +324,25 @@ Remembering places. The map is made in one visit and saved; the next visit start
 swift run -c release baekar-eval memory --path orbit --noise 4 --return walk --brightness 1.2 --start 3 --out report
 ```
 
+Hands, with `HandTracker`: on the one photo with a known answer, in four orientations, all five fingertips and the wrist are within 10 pixels of a hand 300 pixels high. The first picture takes about 60 ms and the next ones 20 to 26 ms, on 4 cores of a server. A phone, moving hands and dark skin tones have not been measured here; Google's [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf) has numbers for groups of people.
+
+Learned features: XFeat (CVPR 2024), run by the same network code and with its descriptions reduced to 256 bits like ours, against the features the engine uses. Correct matches per pair of pictures, 7 pictures each; the KITTI row counts solved pairs:
+
+| Change | Engine | XFeat |
+|---|---|---|
+| Seen at 60 degrees | 96 | 228 |
+| 1/8 of the light, noise | 106 | 149 |
+| 15 pixels of motion blur | 140 | 248 |
+| Twice as near | 124 | 53 |
+| Turned by 90 degrees | 414 | 0 |
+| KITTI, 10 frames later | 8 of 22 | 8 of 22 |
+
+More matches did not mean more places recognized. In `SpatialMemory`, XFeat did about as well as the engine's features in the room, was worse on KITTI (2.3 m against 2.0 m on return), and never recognized the map of one wall from another path, which the engine's features did in the first frame. It also takes about 60 ms per picture instead of 14. So the engine does not use it. The simulated room has only rectangles for texture, which may be unfair to a network trained on photos; a recording of a real room will decide again.
+
+```bash
+swift run -c release baekar-eval features --network xfeat.baekarnet photo1.jpg photo2.jpg
+```
+
 Language models with `SpatialTools`: 24 questions about the simulated room, half of them Korean, such as "레시피 어디 뒀지?" and "Move the plant half a metre to the right of the spare key". An answer counts when the user is told the right thing and the memory is right afterwards.
 
 | Model | File | Right | Asking | Placing, moving | Peak memory | Median time |
@@ -334,6 +377,7 @@ swift run -c release baekar-eval language --server http://127.0.0.1:8080 --out r
 | `Sources/BaekARRendering`, `BaekARApp` | Drawing and the demo |
 | `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
 | `Sources/BaekARRecorder`, `BaekARCaptureUI`, `ios/App` | iPhone recorder: colour, LiDAR depth, IMU, ARKit pose |
+| `tools/models` | Converters for model files |
 | `android/` | Kotlin SDK and demo |
 
 How it works: [high-level design](docs/architecture/high-level-design.md) and [low-level design](docs/architecture/low-level-design.md).
@@ -343,6 +387,14 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 ## Progress log
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+
+### M5 Learned vision, first part (2026-12-27)
+
+- `NeuralNetwork` runs trained networks on the CPU in pure Swift, without a framework, on every platform. Models are separate files; `tools/models` converts them without running code from them.
+- `HandTracker` in Swift, C and Kotlin: 21 joints of a hand with Google's MediaPipe Hands, now also on Linux and Android.
+- XFeat was measured against the engine's own features and not adopted: more matches, but not more places recognized.
+- The arm64 library grew from 412 to 445 KB.
+- Open: hands on a real phone, learned features in a real room, depth.
 
 ### M4 Language model (2026-12-27)
 

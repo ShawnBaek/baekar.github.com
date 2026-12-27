@@ -22,6 +22,8 @@ struct Options {
       --content IMAGE      show an image on the first marker
       --window [TEXT]      show a live window on the first marker, chosen by app or
                            title; without TEXT the choices are listed (macOS)
+      --hand-model FILE    find a hand with this model (see README, "Hands") instead
+                           of Apple Vision; pinch to drag
       --no-hand            no hand tracking (macOS)
       --head               point with your head, through AirPods or other headphones
                            with motion sensors; pinch to drag (macOS)
@@ -41,6 +43,7 @@ struct Options {
     /// "" lists the windows.
     var window: String?
     var hand = true
+    var handModel: String?
     var head = false
     var headless = false
     var frames: Int?
@@ -72,6 +75,7 @@ struct Options {
             case "--record": record = try value(option)
             case "--content": content = try value(option)
             case "--window": window = (try? value(option)) ?? ""
+            case "--hand-model": handModel = try value(option)
             case "--no-hand": hand = false
             case "--head": head = true
             case "--headless": headless = true
@@ -86,6 +90,7 @@ struct Options {
         if head { throw UsageError(description: "--head needs macOS") }
         if window != nil { throw UsageError(description: "--window needs macOS; use --content IMAGE") }
         #endif
+        if handModel != nil, !hand { throw UsageError(description: "--hand-model and --no-hand cannot be combined") }
         if window != nil, content != nil { throw UsageError(description: "--window and --content cannot be combined") }
         if headless, !help, case .camera = input { throw UsageError(description: "without a window, --simulate or --replay DIR is needed") }
         if markers.isEmpty { markers = [Self.defaultMarker] }

@@ -7,7 +7,11 @@
 import BaekARCore
 
 public struct Descriptor: Equatable, Sendable {
-    public var a: UInt64 = 0, b: UInt64 = 0, c: UInt64 = 0, d: UInt64 = 0
+    public var a: UInt64, b: UInt64, c: UInt64, d: UInt64
+
+    public init(a: UInt64 = 0, b: UInt64 = 0, c: UInt64 = 0, d: UInt64 = 0) {
+        (self.a, self.b, self.c, self.d) = (a, b, c, d)
+    }
 
     @inline(__always)
     public func distance(to o: Descriptor) -> Int {
@@ -22,6 +26,12 @@ public struct Features: Sendable {
     /// Pyramid scale each feature was found at (1 = full size).
     public var scales: [Double] = []
     public var count: Int { points.count }
+
+    public init(points: [Point2] = [], descriptors: [Descriptor] = [], scales: [Double] = []) {
+        self.points = points
+        self.descriptors = descriptors
+        self.scales = scales
+    }
 }
 
 public struct FeatureDetector: Sendable {
@@ -317,6 +327,12 @@ public struct Match: Equatable, Sendable {
     public var query: Int
     public var train: Int
     public var distance: Int
+
+    public init(query: Int, train: Int, distance: Int) {
+        self.query = query
+        self.train = train
+        self.distance = distance
+    }
 }
 
 /// For each query descriptor the nearest train descriptor, kept when it is

@@ -10,7 +10,32 @@
 enum { W = 240, H = 320, FW = 640, FH = 480 };
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
-int main(void) {
+/* With a hand model as argument: no hand in a grey picture. */
+static int check_hand(const char *path) {
+    uint8_t junk[64] = "BKNN";
+    CHECK(baekar_hand_create(junk, sizeof junk) == NULL && baekar_hand_create(NULL, 0) == NULL);
+    if (!path) return 0;
+    FILE *f = fopen(path, "rb");
+    CHECK(f && fseek(f, 0, SEEK_END) == 0);
+    long size = ftell(f);
+    uint8_t *model = malloc(size), *grey = malloc(320 * 240 * 4);
+    CHECK(model && grey && fseek(f, 0, SEEK_SET) == 0 && fread(model, 1, size, f) == (size_t)size);
+    fclose(f);
+    void *hand = baekar_hand_create(model, size);
+    float joints[42];
+    CHECK(hand);
+    memset(grey, 128, 320 * 240 * 4);
+    CHECK(baekar_hand_update(hand, grey, 320, 240, 320 * 4, 4, joints) == 0);
+    CHECK(baekar_hand_update(hand, grey, 320, 240, 320, 4, joints) == -1);
+    baekar_hand_destroy(hand);
+    free(model);
+    free(grey);
+    printf("hand: model runs\n");
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (check_hand(argc > 1 ? argv[1] : NULL)) return 1;
     static uint8_t marker[W * H], frame[FW * FH];
     unsigned seed = 7;
 #define RANDOM(n) ((seed = seed * 1103515245u + 12345u, (seed >> 16) % (n)))

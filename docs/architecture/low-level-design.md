@@ -176,7 +176,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
             hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult
 ```
 
-**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`) and memory (`baekar_memory_*`) with its tools (`baekar_memory_call_tool`), not dragging.
+**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`) and memory (`baekar_memory_*`) with its tools (`baekar_memory_call_tool`), and hand joints (`baekar_hand_*`), not dragging.
 
 ## 9. Errors
 
@@ -202,6 +202,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 
 - Synthetic camera with known truth: accuracy, recovery, ten markers, fast turns with blur, occlusion.
 - Synthetic room with known truth: three paths, turning on the spot, loss and restart. Two visits to it, with other light and other ways. KITTI by hand, because its license does not allow a copy here.
+- Every layer of `NeuralNetwork` against its definition, and damaged files. `HandTracker` on a photo in four orientations, only with `BAEKAR_HAND_MODEL`, because the model is not in the repository.
 - The same engine through Swift, C and JNI.
 - CI on Linux, macOS and an Android emulator.
 - Not covered: real cameras and motion sensors, energy use, heat.
@@ -218,5 +219,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - `SpatialTools` knows no time ("what did I leave yesterday?") and no undo. Only ASCII letters are compared without regard to case.
 - A map only grows. Points that are gone, such as moved furniture, stay, and a place seen from new directions is stored again.
 - A place is recognized from roughly the directions it was seen from. The way back along a corridor is a new place until both ways meet.
+- `NeuralNetwork` uses only the CPU. The Neural Engine or a GPU would need less energy; Core ML would be a second implementation for Apple systems only.
+- `HandTracker` follows one hand and does not smooth the joints over time.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.

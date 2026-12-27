@@ -19,6 +19,8 @@ final class FramePipeline {
     private let recorder: DatasetWriter?
     let markerImages: [RGBImage]
     private var headPointer = HeadPointer()
+    /// Only with --hand-model.
+    private let handTracker: HandTracker?
 
     init(_ options: Options) throws {
         var markers: [BaekARSession.Marker] = [], images: [RGBImage] = []
@@ -34,6 +36,12 @@ final class FramePipeline {
         }
         markerImages = images
         session = try BaekARSession(markers: markers)
+        handTracker = try options.handModel.map { path in
+            guard let data = FileManager.default.contents(atPath: path), let tracker = HandTracker([UInt8](data)) else {
+                throw UsageError(description: "--hand-model \(path): not a file of tools/models/convert_hand.py")
+            }
+            return tracker
+        }
         recorder = try options.record.map {
             try DatasetWriter(directory: URL(fileURLWithPath: $0, isDirectory: true), device: "BaekARApp", poseSource: "none")
         }
@@ -55,7 +63,7 @@ final class FramePipeline {
                                              depth: nil, pose: frame.referencePose))
         }
         let gaze = head.map { headPointer.update(yaw: $0.yaw, pitch: $0.pitch, width: gray.width, height: gray.height) }
-        return session.update(gray, camera: frame.intrinsics, motion: frame.motion, hand: hand, gaze: gaze, press: press)
+        return session.update(gray, camera: frame.intrinsics, motion: frame.motion, hand: handTracker?.update(frame.image) ?? hand, gaze: gaze, press: press)
     }
 
     func finish() throws { try recorder?.finish() }
