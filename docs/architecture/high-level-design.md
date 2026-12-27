@@ -7,7 +7,7 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 **Functional requirements**
 
 - Track several markers at once: outline in pixels and 6-DoF pose.
-- Follow the camera through an unknown place, without a marker (up to scale).
+- Follow the camera through an unknown place, without a marker, in metres when there is an accelerometer.
 - Keep markers through fast turns, motion blur and short occlusion, when motion sensors are available.
 - Recover on its own after a marker was covered or left the view.
 - Pick and drag content by pinching, by looking and pinching, or with a mouse or finger.
@@ -20,7 +20,7 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 | Latency | Under 33 ms per frame, to keep up with 30 fps | 2.5 ms median with 1 marker; at most 14 ms with 10 (Linux, synthetic camera) |
 | Accuracy | Under 1 px, without drift | 0.05 px median with 1 marker, 0.16 px with 10 (synthetic camera) |
 | Privacy and availability | Works offline; no image leaves the device | No network code at all |
-| Size | Android library at most 1 MB | 232 KB |
+| Size | Android library at most 1 MB | 248 KB |
 | Portability | One engine for iOS, macOS, Linux and Android | Yes |
 
 Real cameras and phones have not been measured yet.
@@ -42,6 +42,8 @@ flowchart TB
     subgraph engine["Engine: no platform code"]
         tracker["MarkerTracker<br/>where are the markers in the image?"]
         odometry["VisualOdometry<br/>where is the camera, without a marker?"]
+        scale["ScaleEstimator<br/>how many metres is one unit?"]
+        odometry --> scale
         pose["PlanarPoseEstimator<br/>where are they in 3D?"]
         interaction["PinchGesture, DragController<br/>what does the user do with them?"]
     end
@@ -49,7 +51,7 @@ flowchart TB
     demo --> session
     android --> bindings
     session --> tracker & pose & interaction
-    bindings --> tracker & pose & odometry
+    bindings --> tracker & pose & odometry & scale
     engine --> core
 ```
 
@@ -64,6 +66,7 @@ flowchart TB
 | `BaekARSession` | Coordinate one frame: track, estimate, interact | Cameras, windows, drawing |
 | `MarkerTracker` | Image to marker outlines, over time | 3D |
 | `VisualOdometry` | Images to the camera's path and a few hundred points, in a world of its own | Markers, content |
+| `ScaleEstimator` | Camera path and accelerometer readings to metres per unit, its expected error, and the direction of gravity | Images; it does not change the path |
 | `RelativePoseEstimator` | Two views of the same points to the possible movements between them | Images, time |
 | `BundleAdjuster` | Move cameras and points until they agree with what was seen | Which points or keyframes to use |
 | `PlanarPoseEstimator` | Outline and camera to 3D pose | Images |
@@ -106,11 +109,12 @@ The renderer draws the frame a result was computed from, never a newer one. The 
 | Detect rarely, track every frame | Detect in every frame | Following known points is much cheaper than searching the whole image | Two code paths, and a state per marker |
 | Align every frame with the marker image | Track only from frame to frame | Small errors would add up; the outline would drift | Extra work per frame |
 | Motion sensors guide the search; the picture decides | Fuse both in a filter | Sensors only compare nearby frames, so drift and bias do not matter, and nothing needs calibration | Frame and sensor times must share a clock; position is not predicted |
+| The scale is found beside odometry, not inside it | One joint optimization of images and accelerometer (VINS-Mono) | Odometry works without sensors, and each part can be tested alone | The accelerometer does not help the path through moments without images |
 | Odometry improves only the last seven keyframes | Improve the whole path | Constant time per frame on a phone | Small errors add up along the path, until places are recognized again (M3) |
 | Drop old frames, keep the newest | Queue every frame | A queue grows when tracking is slower than the camera, and the delay with it | Not every frame is analysed live. Replay and benchmarks process all of them. |
 | The app supplies frames and hand joints | The engine opens the camera | Same engine on every platform, and tests need no camera | The app writes a few more lines |
 | One result object per frame | Separate callbacks for tracking, hands and touch | Parts of different frames can never be mixed | Everything waits for the slowest part |
-| Own vision code | OpenCV | 232 KB, one language, no license or packaging trouble | We write, test and maintain it |
+| Own vision code | OpenCV | 248 KB, one language, no license or packaging trouble | We write, test and maintain it |
 | Library inside the app | Tracking on a server | No network delay, works offline, private | Limited by the phone's speed and battery |
 
 ## 5. What fails, and what happens then
@@ -122,6 +126,7 @@ The renderer draws the frame a result was computed from, never a newer one. The 
 | No sensor, or no readings for this frame | `motion` is nil; tracking works from the picture alone |
 | Marker covered or out of view | Reported as not found; searched for at once, then every third frame |
 | Odometry sees too few known points | `.lost`; the next frame starts a new, unrelated world |
+| Movement does not tell the scale within 5 % | No estimate, instead of a wrong one |
 | Camera only turns, before odometry has started | It keeps waiting: without sideways movement there is no depth |
 | Tracking slower than the camera | Frames are skipped; delay stays at about one frame |
 | Wrong match | Rejected: the marker image must agree with the frame at that place |

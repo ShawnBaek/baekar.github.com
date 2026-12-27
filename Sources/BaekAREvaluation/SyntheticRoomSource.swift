@@ -29,6 +29,8 @@ public final class SyntheticRoomSource: FrameSource {
     private var surfaces: [Surface] = []
     private var index = 0
     private var random = SplitMix64(seed: 11)
+    private var sensorNoise = SplitMix64(seed: 12)
+    private var readings = 0
     /// Seconds for one round.
     private let round = 24.0
 
@@ -92,6 +94,17 @@ public final class SyntheticRoomSource: FrameSource {
                     position + Vec3(sway(0.01, 1.1, 0), sway(0.03, 1.8, 0), sway(0.01, 1.3, 1)))
     }
 
+    /// What a phone's accelerometer measures: 100 times a second, 4 cm beside
+    /// the camera, with noise and a constant error.
+    private func acceleration(at time: Double) -> AccelerationReading {
+        let h = 1e-3, beside = Vec3(0.03, -0.025, 0.005)
+        func position(_ t: Double) -> Vec3 { pose(at: t).apply(beside) }
+        let change = (position(time + h) + position(time - h) - position(time) * 2) * (1 / (h * h))
+        let noise = Vec3(sensorNoise.gaussian(), sensorNoise.gaussian(), sensorNoise.gaussian()) * 0.03
+        let value = pose(at: time).r.transpose * (change - Vec3(0, 9.80665, 0)) + Vec3(0.06, -0.04, 0.05) + noise
+        return AccelerationReading(time: time, value: value)
+    }
+
     public func next() -> Frame? {
         let time = Double(index) / 30, pose = pose(at: time)
         index += 1
@@ -104,8 +117,14 @@ public final class SyntheticRoomSource: FrameSource {
         // As in SyntheticFrameSource: drifting, noisy and 2 ms late.
         func error() -> Double { 0.0006 * random.gaussian() }
         let drift = Mat3(rotationVector: Vec3(0.02, -0.03, 0.01) * time + Vec3(error(), error(), error()))
+        var accelerations: [AccelerationReading] = []
+        while Double(readings - 1) / 100 < time {
+            accelerations.append(acceleration(at: Double(readings) / 100))
+            readings += 1
+        }
         return Frame(image: RGBImage(image), sequence: UInt64(index), timestamp: time, intrinsics: intrinsics,
-                     motion: CameraMotion(orientation: drift.transpose * self.pose(at: time - 0.002).r), referencePose: pose)
+                     motion: CameraMotion(orientation: drift.transpose * self.pose(at: time - 0.002).r),
+                     accelerations: accelerations, referencePose: pose)
     }
 
     private func render(_ pose: Pose) -> GrayImage {

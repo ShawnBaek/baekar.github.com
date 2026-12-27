@@ -42,6 +42,7 @@ Test in release mode; debug builds of the tracker are many times slower.
 | Public API | `Sources/BaekAR/BaekARSession.swift` |
 | Detection, tracking | `Sources/BaekARVision/MarkerTracker.swift`, `MarkerDetector.swift`, `Features.swift`, `OpticalFlow.swift` |
 | Camera motion without a marker | `Sources/BaekARVision/VisualOdometry.swift`, `RelativePoseEstimator.swift`, `BundleAdjuster.swift` |
+| Real sizes from the accelerometer | `Sources/BaekARVision/ScaleEstimator.swift` |
 | Motion sensors | `Sources/BaekARCore/Motion.swift`, `Sources/BaekARInteraction/HeadPointer.swift`, `android/sdk/.../MotionTracker.kt` |
 | Pose | `Sources/BaekARVision/PlanarPoseEstimator.swift` |
 | What is drawn | `Sources/BaekARRendering/Overlay.swift` (both renderers use it) |

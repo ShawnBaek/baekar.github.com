@@ -44,6 +44,32 @@ final class BindingsTests: XCTestCase {
         }
     }
 
+    func testScaleThroughJNI() {
+        let room = SyntheticRoomSource(path: .walk, width: 32, height: 24)
+        withEnv { env in
+            let handle = jniScaleCreate(env, nil)
+            defer { jniScaleDestroy(env, nil, handle) }
+            var values = [Double](repeating: 0, count: 5), known: Int32 = 0
+            func update(outValues: Int64) -> Int32 {
+                let f = room.next()!, p = f.referencePose!
+                for a in f.accelerations { jniScaleAdd(env, nil, handle, a.time, a.value.x, a.value.y, a.value.z) }
+                var pose = (0..<12).map { Float($0 % 4 == 3 ? p.translation[$0 / 4] / 3 : p.rotation[$0 / 4 * 3 + $0 % 4]) }
+                return pose.withUnsafeMutableBytes { p in
+                    values.withUnsafeMutableBytes { v in
+                        var pose = Buffer(address: p.baseAddress!, capacity: 12)
+                        var out = Buffer(address: v.baseAddress!, capacity: outValues)
+                        return jniScaleUpdate(env, nil, handle, f.timestamp, &pose, &out)
+                    }
+                }
+            }
+            XCTAssertEqual(update(outValues: 4), -1)
+            for _ in 0..<150 { known = update(outValues: 5) }
+            XCTAssertEqual(known, 1)
+            XCTAssertEqual(values[0], 3, accuracy: 0.1)
+            XCTAssertGreaterThan(values[3], 0.99)
+        }
+    }
+
     func testTrackingThroughJNI() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

@@ -9,6 +9,15 @@ Download, about 0.5 GB per drive:
   curl -O $base/2011_09_26_drive_0001/2011_09_26_drive_0001_sync.zip
   unzip '*.zip'
   tools/kitti/kitti_to_baekar.py 2011_09_26 2011_09_26_drive_0001_sync kitti1
+
+For the motion sensors at 100 Hz, also unpack 2011_09_26_drive_0001_extract.zip
+(only its oxts folder is needed) and name it as a fourth argument:
+
+  unzip 2011_09_26_drive_0001_extract.zip '*/oxts/*'
+  tools/kitti/kitti_to_baekar.py 2011_09_26 2011_09_26_drive_0001_sync kitti1 2011_09_26/2011_09_26_drive_0001_extract/oxts
+
+Then:
+
   baekar-eval odometry kitti1 --out report
 """
 import datetime
@@ -68,7 +77,24 @@ def world_from_imu(v, scale):
                       sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr, -sp, cp * sr, cp * cr], t)
 
 
-def main(day, drive, out):
+def seconds_of_day(text):
+    time = datetime.datetime.fromisoformat(text[:19])
+    return time.hour * 3600 + time.minute * 60 + time.second + float("0" + text[19:])
+
+
+def motion(oxts, camera_from_imu):
+    """Gyroscope and accelerometer in the axes of a phone held like this camera."""
+    rows = ["timestamp,gx,gy,gz,ax,ay,az"]
+    times = open(f"{oxts}/timestamps.txt").read().splitlines()
+    for path, time in zip(sorted(glob.glob(f"{oxts}/data/*.txt")), times):
+        v = [float(x) for x in open(path).read().split()]
+        turned = [[sum(camera_from_imu[i][k] * v[o + k] for k in range(3)) for i in range(3)] for o in (17, 11)]
+        # Phone axes from camera axes: x = -y, y = -x, z = -z.
+        rows.append(f"{seconds_of_day(time):.6f}," + ",".join(f"{x:.6f}" for c in turned for x in (-c[1], -c[0], -c[2])))
+    return rows
+
+
+def main(day, drive, out, oxts=None):
     imu, velodyne = calibration(f"{day}/calib_imu_to_velo.txt"), calibration(f"{day}/calib_velo_to_cam.txt")
     camera = calibration(f"{day}/calib_cam_to_cam.txt")
     camera_from_imu = multiply(transform(camera["R_rect_00"], [0, 0, 0]),
@@ -87,12 +113,12 @@ def main(day, drive, out):
         pose = multiply(world_from_imu(v, scale), inverse(camera_from_imu))
         first = first or inverse(pose)
         pose = multiply(first, pose)
-        time = datetime.datetime.fromisoformat(times[i][:19])
-        seconds = time.hour * 3600 + time.minute * 60 + time.second + float("0" + times[i][19:])
         shutil.copy(image, f"{out}/rgb/{name}.png")
         values = (pose[0][3], pose[1][3], pose[2][3]) + quaternion(pose)
-        rows.append(f"{seconds:.6f},rgb/{name}.png,," + ",".join(f"{x:.9f}" for x in values))
+        rows.append(f"{seconds_of_day(times[i]):.6f},rgb/{name}.png,," + ",".join(f"{x:.9f}" for x in values))
     open(f"{out}/frames.csv", "w").write("\n".join(rows) + "\n")
+    if oxts:
+        open(f"{out}/imu.csv", "w").write("\n".join(motion(oxts, camera_from_imu)) + "\n")
     p, size = camera["P_rect_00"], camera["S_rect_00"]
     json.dump({"format": "baekar-dataset", "version": 1, "device": "KITTI",
                "intrinsics": {"fx": p[0], "fy": p[5], "cx": p[2], "cy": p[6], "width": int(size[0]), "height": int(size[1])}},
@@ -101,6 +127,6 @@ def main(day, drive, out):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     main(*sys.argv[1:])

@@ -17,6 +17,18 @@ public struct CameraMotion: Equatable, Sendable {
     }
 }
 
+/// One accelerometer reading in m/s² about the camera's axes, with gravity as
+/// the sensor feels it: at rest it measures 9.8 upwards.
+public struct AccelerationReading: Equatable, Sendable {
+    /// Seconds, on the clock of the frames.
+    public var time: Double
+    public var value: Vec3
+    public init(time: Double, value: Vec3) {
+        self.time = time
+        self.value = value
+    }
+}
+
 /// Remembers recent camera orientations and answers for the time of a frame.
 public struct OrientationHistory: Sendable {
     private var entries: [(time: Double, orientation: Mat3)] = []

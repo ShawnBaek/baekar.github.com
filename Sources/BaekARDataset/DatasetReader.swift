@@ -35,7 +35,8 @@ public final class DatasetReader: FrameSource {
     private let rows: [Row]
     private let depthPerMillimetre: Double
     private let orientations: OrientationHistory
-    private var index = 0
+    private let cameraFromDevice: Mat3
+    private var index = 0, imuIndex = 0
 
     /// Opens a folder and detects its layout from the files in it.
     public convenience init(directory: URL) throws {
@@ -60,6 +61,7 @@ public final class DatasetReader: FrameSource {
         intrinsics = nil
         imu = []
         orientations = OrientationHistory()
+        cameraFromDevice = .identity
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { ["png", "jpg", "jpeg"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }.sorted()
         guard !files.isEmpty else {
@@ -96,7 +98,8 @@ public final class DatasetReader: FrameSource {
             guard v.count == 7 else { throw DatasetReaderError(description: "imu.csv:\(line): bad row") }
             return ImuSample(timestamp: v[0], gyro: (v[1], v[2], v[3]), accel: (v[4], v[5], v[6]))
         }
-        orientations = Self.integrate(imu, cameraFromDevice: .backCameraFromDevice())
+        cameraFromDevice = .backCameraFromDevice()
+        orientations = Self.integrate(imu, cameraFromDevice: cameraFromDevice)
     }
 
     /// TUM RGB-D: images, depth and poses have their own clocks and are paired by time.
@@ -107,6 +110,7 @@ public final class DatasetReader: FrameSource {
         depthPerMillimetre = 5
         imu = []
         orientations = OrientationHistory()
+        cameraFromDevice = .identity
         // Published calibration of each sequence family.
         func camera(_ fx: Double, _ fy: Double, _ cx: Double, _ cy: Double, _ distortion: [Double] = [0, 0, 0, 0, 0]) -> Intrinsics {
             Intrinsics(fx: fx, fy: fy, cx: cx, cy: cy, width: 640, height: 480, distortion: distortion)
@@ -162,7 +166,8 @@ public final class DatasetReader: FrameSource {
             guard v.count == 7 else { throw DatasetReaderError(description: "imu0/data.csv:\(line): bad row") }
             return ImuSample(timestamp: v[0] * 1e-9, gyro: (v[1], v[2], v[3]), accel: (v[4], v[5], v[6]))
         }.sorted { $0.timestamp < $1.timestamp }
-        orientations = Self.integrate(imu, cameraFromDevice: bodyFromCamera.r.transpose)
+        cameraFromDevice = bodyFromCamera.r.transpose
+        orientations = Self.integrate(imu, cameraFromDevice: cameraFromDevice)
     }
 
     public func next() throws -> Frame? {
@@ -170,8 +175,15 @@ public final class DatasetReader: FrameSource {
         let row = rows[index]
         index += 1
         let image = try ImageFile.decode(Data(contentsOf: directory.appendingPathComponent(row.rgb)))
+        // One reading past the frame, so that it lies between two.
+        var accelerations: [AccelerationReading] = []
+        while imuIndex < imu.count, imuIndex == 0 || imu[imuIndex - 1].timestamp < row.timestamp {
+            let s = imu[imuIndex]
+            accelerations.append(AccelerationReading(time: s.timestamp, value: cameraFromDevice * Vec3(s.accel.x, s.accel.y, s.accel.z)))
+            imuIndex += 1
+        }
         return Frame(image: image, sequence: UInt64(index), timestamp: row.timestamp, intrinsics: intrinsics,
-                     motion: orientations.motion(at: row.timestamp), referencePose: row.pose)
+                     motion: orientations.motion(at: row.timestamp), accelerations: accelerations, referencePose: row.pose)
     }
 
     /// Depth of a frame, if it was recorded.

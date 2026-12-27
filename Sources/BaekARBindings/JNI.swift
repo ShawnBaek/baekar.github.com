@@ -75,3 +75,22 @@ public func jniOdometryUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle
                                 address(env, motion, bytes: 12 * 8, elementSize: 8)?.assumingMemoryBound(to: Double.self),
                                 values.assumingMemoryBound(to: Float.self))
 }
+
+@c(Java_com_baekar_engine_ScaleEstimator_nativeCreate)
+public func jniScaleCreate(_ env: JNIEnv, _ type: UnsafeRawPointer?) -> Int64 { Int64(Int(bitPattern: baekarScaleCreate())) }
+
+@c(Java_com_baekar_engine_ScaleEstimator_nativeDestroy)
+public func jniScaleDestroy(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) { baekarScaleDestroy(pointer(handle)) }
+
+@c(Java_com_baekar_engine_ScaleEstimator_nativeAdd)
+public func jniScaleAdd(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ time: Double, _ x: Double, _ y: Double, _ z: Double) {
+    if let scale = pointer(handle) { baekarScaleAdd(scale, time, x, y, z) }
+}
+
+@c(Java_com_baekar_engine_ScaleEstimator_nativeUpdate)
+public func jniScaleUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ time: Double, _ pose: UnsafeRawPointer?,
+                           _ out: UnsafeRawPointer?) -> Int32 {
+    guard let scale = pointer(handle), let values = address(env, out, bytes: 5 * 8, elementSize: 8) else { return -1 }
+    return baekarScaleUpdate(scale, time, address(env, pose, bytes: 12 * 4, elementSize: 4)?.assumingMemoryBound(to: Float.self),
+                             values.assumingMemoryBound(to: Double.self))
+}

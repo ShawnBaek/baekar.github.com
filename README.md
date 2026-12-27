@@ -86,8 +86,32 @@ if let pose = position.pose {
 ```
 
 - Move the camera sideways a little to start. Turning on the spot shows no depth, so it keeps `.starting`.
-- The world begins at the first camera position. One camera cannot tell sizes: 1 unit is the typical distance of the scene at the start.
+- The world begins at the first camera position. One camera cannot tell sizes: 1 unit is the typical distance of the scene at the start. `ScaleEstimator` below finds the metres.
 - `.lost` means that the view changed too much. The next frame starts a new world, and `position.world` counts up. Recognizing a place again is the next milestone.
+
+#### Real sizes
+
+`ScaleEstimator` compares the camera's path with the phone's accelerometer and says how many metres 1 unit is:
+
+```swift
+var scale = ScaleEstimator()
+
+// For every CMDeviceMotion m, on the clock of the frames:
+let g = -9.80665
+scale.add(acceleration: .backCameraFromDevice() * Vec3((m.gravity.x + m.userAcceleration.x) * g,
+                                                       (m.gravity.y + m.userAcceleration.y) * g,
+                                                       (m.gravity.z + m.userAcceleration.z) * g), at: m.timestamp)
+
+// For every frame:
+scale.update(position.pose, at: middleOfExposure)
+if let s = scale.estimate {
+    print(s.metresPerUnit, s.uncertainty)  // for example 1.84 and 0.02, which means ± 2 %
+    print(s.down)                          // which way things fall in this world
+}
+```
+
+- It needs changes of speed: steps, or a hand that starts and stops. Without them `estimate` stays nil rather than guessing.
+- Frames and readings must share a clock. 15 ms between them costs about 2 % of accuracy, 30 ms about 4 %.
 
 ## Use it in Kotlin
 
@@ -101,7 +125,7 @@ ar.close()
 
 `MotionTracker(context, sensorOrientation)` reads the phone's sensors; pass `motion = tracker.at(middleOfExposure, exposure)` to `process`. The [demo](android/demo/src/main/java/com/baekar/demo/MainActivity.kt) shows how to get these times from Camera2.
 
-`VisualOdometry().update(...)` follows the camera without a marker, as in Swift.
+`VisualOdometry().update(...)` follows the camera without a marker, as in Swift. For real sizes, create the tracker with `withAcceleration = true` and call `ScaleEstimator().update(pose, middleOfExposure, tracker.accelerations())` for every frame.
 
 ## Use it from C and other languages
 
@@ -124,6 +148,7 @@ ar.close()
 |---|---|---|---|---|
 | Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
 | Camera motion without a marker | yes | yes | yes | yes |
+| Real sizes without a marker | no accelerometer | yes | bring readings | yes |
 | Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
 | Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
 | Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
@@ -134,8 +159,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 232 KB | 116 KB |
-| x86-64, Embedded Swift, needs only libc | 298 KB | 137 KB |
+| arm64, Embedded Swift, needs only libc | 248 KB | 125 KB |
+| x86-64, Embedded Swift, needs only libc | 330 KB | 146 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -169,9 +194,9 @@ Camera motion without a marker. The error is the distance between the estimated 
 | Synthetic room, looking outwards | 8 m | 0.5 cm | 0.3 cm | 3.2 ms |
 | Synthetic room, walking ahead | 10 m | 0.4 cm | 0.7 cm | 3.1 ms |
 | One flat wall | 12 m | 0.5 cm | 0.5 cm | 3.1 ms |
-| KITTI 2011_09_26 drive 1, a real car at 10 frames per second | 100 m | | 13 cm | 4.2 ms |
-| KITTI 2011_09_26 drive 35 | 58 m | | 8 cm | 4.3 ms |
-| KITTI 2011_09_28 drive 37 | 16 m | | 12 cm | 4.1 ms |
+| KITTI 2011_09_26 drive 1, a real car at 10 frames per second | 100 m | 15 cm | 13 cm | 4.2 ms |
+| KITTI 2011_09_26 drive 35 | 58 m | 7 cm | 8 cm | 4.3 ms |
+| KITTI 2011_09_28 drive 37 | 16 m | 10 cm | 12 cm | 4.1 ms |
 
 The camera was never lost in these runs. New keyframes take longer: up to 12 ms in the room and 31 ms on KITTI's wider images. The KITTI drives are short, and fitting the scale hides part of the error, so do not compare these numbers with the KITTI leaderboard. A hand-held phone has not been measured yet.
 
@@ -180,6 +205,18 @@ swift run -c release baekar-eval odometry --path walk --noise 4 --out report   #
 ```
 
 [`tools/kitti`](tools/kitti/kitti_to_baekar.py) says how to get the KITTI drives.
+
+Real sizes from the accelerometer, in the same runs:
+
+| | Known after | Error of the scale at the end | It expected | Path error in metres, scale not fitted |
+|---|---|---|---|---|
+| Room, looking outwards | 1.3 s | 1.0 % | ± 1.6 % | 1.1 cm |
+| Room, walking ahead | 2.4 s | 1.0 % | ± 2.6 % | 1.4 cm |
+| One flat wall | 1.3 s | 0.5 % | ± 1.2 % | 0.7 cm |
+| KITTI drive 35 | 7.1 s | 0.5 % | ± 2.8 % | 10 cm |
+| KITTI drives 1 and 37 | never | | | |
+
+A car changes its speed slowly, so two of the three drives do not tell the scale within 5 %, and the estimator says so. The room's accelerometer is simulated: 100 readings a second with noise, a constant error, and 4 cm beside the camera.
 
 ## Repository map
 
@@ -201,13 +238,14 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
 
-### M2 Camera motion without a marker, first part (2026-12-27)
+### M2 Camera motion without a marker, (2026-12-27)
 
 - `VisualOdometry` in Swift, C and Kotlin: it follows corners, works out the start from two pictures, and keeps improving the last seven keyframes together with the points they see.
 - First result on real recordings: 13 cm of error over 100 m of driving (KITTI), without losing the camera.
 - A flat wall allows two explanations of the same two pictures. A third picture in between decides, so walls work without sensors too.
-- The arm64 library grew from 150 to 232 KB.
-- Open: real sizes from the accelerometer, and a hand-held phone.
+- The arm64 library grew from 150 to 248 KB.
+- Second part: `ScaleEstimator` finds real sizes from the accelerometer. 0.5 % off on a real drive, and silent when the movement does not tell.
+- Open: a hand-held phone.
 
 ### M1 Motion sensors (2026-12-27)
 

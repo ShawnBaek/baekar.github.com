@@ -117,6 +117,15 @@ func runOdometry(_ arguments: [String]) throws {
     if c.matchedPoses >= 3 {
         try Report.write(c, reference: b.reference, withScale: true, title: "Odometry: \(source.name)", to: out)
         print("path \(String(format: "%.2f", b.length)) m, ATE: \(c.ate.description(unit: "m")), \(String(format: "%.2f", 100 * c.ate.rmse / max(1e-9, b.length))) % of the path")
+        if let m = b.metricComparison, let first = b.scales.first, let last = b.scales.last, let start = b.estimate.first {
+            func error(_ s: ScaleEstimator.Estimate) -> String {
+                String(format: "%+.1f %% (expected ± %.1f)", 100 * (s.metresPerUnit / c.alignment.scale - 1), 100 * s.uncertainty)
+            }
+            print("scale: known \(String(format: "%.1f", first.timestamp - start.timestamp)) s after the start, in \(b.scales.count) of \(b.estimate.count) frames, error at first \(error(first.estimate)), at the end \(error(last.estimate))")
+            print("in metres, ATE: \(m.ate.description(unit: "m"))")
+        } else {
+            print("scale: not known")
+        }
         print("RPE over 30 frames: \(c.rpeTranslation.description(unit: "m")); \(c.rpeRotation.description(unit: "deg"))")
     }
 }

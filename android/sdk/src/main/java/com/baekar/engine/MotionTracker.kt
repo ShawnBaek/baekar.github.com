@@ -28,17 +28,25 @@ class CameraMotion(val orientation: DoubleArray, val turnDuringExposure: DoubleA
  *     motion.close()
  *
  * @param sensorOrientation CameraCharacteristics.SENSOR_ORIENTATION of the camera.
+ * @param withAcceleration also reads the accelerometer, for [ScaleEstimator].
  */
-class MotionTracker(context: Context, sensorOrientation: Int) : AutoCloseable, SensorEventListener {
+class MotionTracker(context: Context, sensorOrientation: Int, withAcceleration: Boolean = false) : AutoCloseable, SensorEventListener {
     private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     // Its own thread, so readings are there even while a frame is processed.
     private val thread = HandlerThread("motion").also { it.start() }
     private val history = OrientationHistory(sensorOrientation)
+    private val accelerations = ArrayList<Acceleration>()
 
     /** False when the device has no suitable sensor; [at] then always returns null. */
     val isAvailable: Boolean = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let {
         sensors.registerListener(this, it, 5000, Handler(thread.looper))
     } ?: false
+
+    init {
+        if (withAcceleration) sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sensors.registerListener(this, it, 5000, Handler(thread.looper))
+        }
+    }
 
     /**
      * The motion for a frame, or null when there are no readings around that time.
@@ -48,7 +56,20 @@ class MotionTracker(context: Context, sensorOrientation: Int) : AutoCloseable, S
      */
     fun at(nanoseconds: Long, exposure: Long = 0): CameraMotion? = history.at(nanoseconds, exposure)
 
+    /** The accelerometer readings since the last call; at most the newest ten seconds or so. */
+    fun accelerations(): List<Acceleration> = synchronized(accelerations) {
+        accelerations.toList().also { accelerations.clear() }
+    }
+
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+            val a = history.camera(DoubleArray(3) { event.values[it].toDouble() })
+            synchronized(accelerations) {
+                if (accelerations.size >= 4000) accelerations.subList(0, 2000).clear()
+                accelerations.add(Acceleration(event.timestamp, a[0], a[1], a[2]))
+            }
+            return
+        }
         val q = FloatArray(4)
         SensorManager.getQuaternionFromVector(q, event.values)
         history.add(event.timestamp, doubleArrayOf(q[0].toDouble(), q[1].toDouble(), q[2].toDouble(), q[3].toDouble()))
@@ -107,7 +128,7 @@ internal class OrientationHistory(sensorOrientation: Int) {
         2 * (a[0] * b[3] - a[1] * b[2] + a[2] * b[1] - a[3] * b[0]))
 
     /** From device axes (x right, y up, z out of the screen) to camera axes. */
-    private fun camera(v: DoubleArray) = doubleArrayOf(cos * v[0] - sin * v[1], -sin * v[0] - cos * v[1], -v[2])
+    fun camera(v: DoubleArray) = doubleArrayOf(cos * v[0] - sin * v[1], -sin * v[0] - cos * v[1], -v[2])
 
     private fun worldFromCamera(q: DoubleArray): DoubleArray {
         val (w, x, y, z) = q

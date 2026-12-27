@@ -56,6 +56,21 @@ void baekar_odometry_destroy(void *odometry);
 int32_t baekar_odometry_update(void *odometry, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
                                double fx, double fy, double cx, double cy, const double *motion, float out[12]);
 
+/* Real sizes for odometry, from an accelerometer. One object, one thread at a
+ * time. It needs changes of speed, such as steps or a hand that starts and
+ * stops. Times are in seconds, on one clock for frames and readings. */
+void *baekar_scale_create(void);
+void baekar_scale_destroy(void *scale);
+/* A reading in m/s^2 about the camera's axes (x right, y down, z forward),
+ * with gravity as the sensor feels it: at rest it measures 9.8 upwards. */
+void baekar_scale_add(void *scale, double time, double x, double y, double z);
+/* For every frame, with the pose from baekar_odometry_update, or NULL when it
+ * was not tracking. Returns 1 when the scale is known; `out` then receives
+ * metres per unit, the relative error to expect (one standard deviation), and
+ * the direction in which things fall as x, y, z in the odometry's world.
+ * Returns 0 while it is not known. */
+int32_t baekar_scale_update(void *scale, double time, const float *world_from_camera, double out[5]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -109,6 +109,16 @@ stateDiagram-v2
 
 `BundleAdjuster` eliminates the points first (Schur complement), so it solves for 42 unknowns instead of about a thousand. Tracks are kept in an array and random numbers have a fixed seed, so the same frames always give the same path.
 
+### Metres: `ScaleEstimator`
+
+An accelerometer feels changes of speed. Take two stretches of half a second in a row: the change of the mean speed between them follows from the readings alone, and the camera has seen the same change in its own units. Every frame gives three such equations. The unknowns are 1 / scale, gravity in the camera's world, the sensor's constant error, and its place beside the camera: ten numbers, linear, so there is no start value to get wrong.
+
+- Solving for 1 / scale, not scale, keeps the noise of the camera positions out of the factors; otherwise noise would make every scale too small.
+- Known beforehand: gravity is 9.81 m/s², the constant error is around 0.1 m/s², and the sensor is within about 10 cm.
+- Old equations fade over 20 seconds, so memory and time per frame are constant.
+- The expected error comes from what the solution leaves unexplained, plus 1 %. Above 5 % there is no estimate.
+- Frames wait until the readings around them have arrived.
+
 ## 5. Threads
 
 | Thread | Work | Shared state |
@@ -168,6 +178,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
 - `OrientationHistory` exists in Swift and in Kotlin. Both are small, but a fix must go into both.
 - Odometry cannot place new points while the camera only turns. A quick turn on the spot loses it once the known points have left the view.
-- Odometry has no real units yet, and is not connected to `BaekARSession`.
+- The scale of odometry drifts a little along the path, and `ScaleEstimator` reports only the recent one. It trusts that frames and readings share a clock; it does not measure the delay.
+- Odometry is not connected to `BaekARSession`.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.

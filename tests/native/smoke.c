@@ -77,6 +77,21 @@ int main(void) {
     CHECK(tracked > 30);
     CHECK(pose[3] > 0.1 && fabsf(pose[7]) < 0.02f * pose[3] && fabsf(pose[11]) < 0.05f * pose[3]);
     baekar_odometry_destroy(o);
+
+    /* A camera that swings to and fro by 0.1 units, felt as 0.2 m. */
+    void *s = baekar_scale_create();
+    double size[5] = {0};
+    int known = 0;
+    for (int i = 0; i < 500; i++) {
+        double t = i / 100.0;
+        baekar_scale_add(s, t, -0.2 * 36 * sin(6 * t), -9.80665, 0);
+        float at[12] = {1, 0, 0, 0.1f * sinf(6 * t), 0, 1, 0, 0, 0, 0, 1, 0};
+        if (i % 3 == 0) known = baekar_scale_update(s, t, at, size);
+    }
+    CHECK(known == 1 && fabs(size[0] - 2) < 0.02 && size[3] > 0.99);
+    CHECK(baekar_scale_update(s, 5, NULL, size) == 0);
+    baekar_scale_destroy(s);
+    printf("scale: %.3f metres per unit, expected 2\n", size[0]);
     printf("odometry: %d of 60 frames tracked, moved (%.3f, %.3f, %.3f)\n", tracked, pose[3], pose[7], pose[11]);
     printf("ok: %d frames, worst corner error %.3f px, %.2f ms per frame\n", FRAMES, worst, ms / FRAMES);
     return 0;

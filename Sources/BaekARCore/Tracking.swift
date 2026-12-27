@@ -56,18 +56,21 @@ public struct Frame: Sendable {
     public var intrinsics: Intrinsics?
     /// From motion sensors, if known.
     public var motion: CameraMotion?
+    /// Accelerometer readings since the previous frame, if known.
+    public var accelerations: [AccelerationReading]
     /// world_from_camera ground truth, if known.
     public var referencePose: Pose?
     /// Ground-truth marker outlines, for synthetic scenes.
     public var referenceMarkers: [Quad]
 
     public init(image: RGBImage, sequence: UInt64, timestamp: Double, intrinsics: Intrinsics? = nil,
-                motion: CameraMotion? = nil, referencePose: Pose? = nil, referenceMarkers: [Quad] = []) {
+                motion: CameraMotion? = nil, accelerations: [AccelerationReading] = [], referencePose: Pose? = nil, referenceMarkers: [Quad] = []) {
         self.image = image
         self.sequence = sequence
         self.timestamp = timestamp
         self.intrinsics = intrinsics
         self.motion = motion
+        self.accelerations = accelerations
         self.referencePose = referencePose
         self.referenceMarkers = referenceMarkers
     }

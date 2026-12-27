@@ -54,6 +54,24 @@ final class ReaderTests: XCTestCase {
         XCTAssertNil(try reader.next()?.motion, "no readings at that time")
     }
 
+    /// Every reading comes with exactly one frame, in the camera's axes.
+    func testAccelerationsFromIMU() throws {
+        let writer = try DatasetWriter(directory: directory, device: "phone", poseSource: "none")
+        let k = Intrinsics(fx: 10, fy: 10, cx: 4, cy: 3, width: 8, height: 6)
+        let png = PNGEncoder.encodeRGB8(width: 8, height: 6, pixels: [UInt8](repeating: 9, count: 144))
+        for time in [1.0, 1.1, 1.2] {
+            try writer.append(DatasetFrame(timestamp: time, rgb: EncodedImage(data: png, fileExtension: "png"), intrinsics: k, depth: nil, pose: nil))
+        }
+        // Upright in portrait: gravity is felt along the phone's y axis.
+        try writer.append(imu: [0.9, 0.98, 1.03, 1.08, 1.13, 1.18].map { ImuSample(timestamp: $0, gyro: (0, 0, 0), accel: (0, 9.8, 0)) })
+        try writer.finish()
+        let reader = try DatasetReader(directory: directory)
+        var frames: [[AccelerationReading]] = []
+        while let frame = try reader.next() { frames.append(frame.accelerations) }
+        XCTAssertEqual(frames.map { $0.map(\.time) }, [[0.9, 0.98, 1.03], [1.08, 1.13], [1.18]])
+        XCTAssertLessThan((frames[0][0].value - Vec3(-9.8, 0, 0)).length, 1e-9)
+    }
+
     func testRejectsPathsOutsideTheDataset() throws {
         try write()
         let table = directory.appendingPathComponent("frames.csv")
