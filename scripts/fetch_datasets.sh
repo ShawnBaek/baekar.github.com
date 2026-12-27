@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Downloads the public datasets used by F2 and summarises them with
-# baekar_eval.
+# baekar-eval.
 #
-#   scripts/fetch_datasets.sh <build-dir> [data-dir]
+#   scripts/fetch_datasets.sh [data-dir]
 #
 # data-dir defaults to ./data (git-ignored). Already downloaded datasets are
-# skipped. Reports go to docs/progress/f2-evaluation/reports/<dataset>/.
+# skipped.
 set -euo pipefail
 
-BUILD=$(cd "$1" && pwd)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-DATA=${2:-$ROOT/data}
-REPORTS="$ROOT/docs/progress/f2-evaluation/reports"
+DATA=${1:-$ROOT/data}
+swift build -c release --product baekar-eval --package-path "$ROOT"
+EVAL="$(swift build -c release --package-path "$ROOT" --show-bin-path)/baekar-eval"
 mkdir -p "$DATA"
 
 # name|url|archive type
@@ -35,5 +35,5 @@ for entry in "${DATASETS[@]}"; do
     fi
     rm -f "$archive"
   fi
-  "$BUILD/baekar_eval" dataset "$target" --out "$REPORTS/$name"
+  "$EVAL" dataset "$target"
 done

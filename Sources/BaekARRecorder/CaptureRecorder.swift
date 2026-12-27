@@ -1,7 +1,7 @@
 // Records an ARKit session into a BaekAR dataset: colour (JPEG), LiDAR depth
 // (16-bit PNG, mm), camera intrinsics, the ARKit camera pose (converted to
 // OpenCV camera axes) and 200 Hz IMU. The engine replays the folder with
-// `BaekAR --replay DIR`; `baekar_eval` scores trackers against the poses.
+// `BaekAR --replay DIR`; `baekar-eval` scores trackers against the poses.
 
 #if canImport(ARKit) && os(iOS)
 import ARKit

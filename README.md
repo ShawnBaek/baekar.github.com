@@ -96,12 +96,12 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
 
-| | Swift engine | C++ engine (2026, OpenCV) |
+| | Swift engine | Previous C++ engine (OpenCV) |
 |---|---|---|
 | 1 marker: found / median corner error / median time | 100 % / 0.05 px / 2.5 ms | 100 % / 0.84 px / 21 ms |
 | 10 markers: found / median corner error / slowest frame | 100 % / 0.16 px / 14 ms | 99.8 % / 3.98 px / 202 ms |
 
-The synthetic camera has no blur, glare or lens distortion, so expect larger errors with a real one. That is not measured yet. Reproduce with:
+The synthetic camera has no blur, glare or lens distortion, so expect larger errors with a real one. That is not measured yet. The gain comes from a different tracking method, not from Swift being faster than OpenCV. Reproduce with:
 
 ```bash
 swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frames 300 --out report
@@ -118,13 +118,12 @@ swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frame
 | `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
 | `Sources/BaekARRecorder`, `BaekARCaptureUI`, `ios/App` | iPhone recorder: colour, LiDAR depth, IMU, ARKit pose |
 | `android/` | Kotlin SDK and demo |
-| `src/`, `apps/`, `legacy/`, `CMakeLists.txt` | The earlier C++ engine and the 2012 code, kept for comparison ([build notes](docs/cpp-engine.md)) |
 
 Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the commands and rules.
 
 ## Progress log
 
-The C++ milestones (Foundation to F3) of [the roadmap](docs/roadmap.md) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
 
 ### S1 Swift engine (2026-12-27)
 
@@ -196,3 +195,4 @@ The C++ milestones (Foundation to F3) of [the roadmap](docs/roadmap.md) recorded
 ## License
 
 BaekAR is licensed under [Apache-2.0](LICENSE). Third-party code, data and models keep their own licenses; they are listed in [THIRD_PARTY.md](THIRD_PARTY.md). Only permissive dependencies go into what BaekAR builds (see the license policy in [docs/roadmap.md](docs/roadmap.md#license-policy)).
+

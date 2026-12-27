@@ -1,5 +1,7 @@
 # 0003: OpenCV 5 and the 2012 C API
 
+> Superseded by [ADR 0004](0004-swift-engine.md). The C++ engine it describes was removed.
+
 - Status: Accepted
 - Date: 2026-09-30
 

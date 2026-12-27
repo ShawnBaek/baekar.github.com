@@ -28,7 +28,7 @@ Test in release mode; debug builds of the tracker are many times slower.
 - A change to tracking needs a `baekar-eval markers` run before and after, with one marker and with the ten in `MarkerTrackerTests.ten`. Do not loosen a test limit to make it pass.
 - `include/baekar.h`, `Sources/BaekARBindings` and `android/sdk` describe the same interface. Change them together.
 - Convert ARKit poses with `Pose.fromARKit`. ARKit's y and z point the other way.
-- Keep Korean comments in `legacy/`.
+- Keep Korean comments.
 
 ## Where to change what
 
@@ -40,4 +40,5 @@ Test in release mode; debug builds of the tracker are many times slower.
 | What is drawn | `Sources/BaekARRendering/Overlay.swift` (both renderers use it) |
 | Mac window, camera, hand, window capture | `Sources/BaekARApp/macOS` |
 | Android | `Sources/BaekARBindings/JNI.swift`, `android/` |
+| Recordings (BaekAR, TUM RGB-D, EuRoC, images) | `Sources/BaekARDataset` |
 | Plans | `docs/roadmap.md` |

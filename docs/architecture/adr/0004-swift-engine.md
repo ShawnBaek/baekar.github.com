@@ -19,4 +19,5 @@ The owner wants the project entirely in Swift, on macOS, iOS, Linux and Android,
 
 - Embedded Swift and `@_extern(c)` are experimental features. A compiler update can break the native build; CI covers it, and the regular build does not depend on them.
 - No OpenCV: every image operation we need is ours to write and to test.
-- C++ stays as the baseline until the Swift app is verified on a Mac, then goes with the owner's approval.
+- The C++ engine was removed on 2026-12-27 with the owner's approval, before a check with a real Mac camera. Commit `2fdd62a` has its last state.
+- ADRs 0001 to 0003 describe that engine and are superseded.

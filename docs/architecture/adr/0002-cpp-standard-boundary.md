@@ -1,5 +1,7 @@
 # 0002: Use C++17 for new architecture code
 
+> Superseded by [ADR 0004](0004-swift-engine.md). The C++ engine it describes was removed.
+
 - Status: Accepted for the next foundation PR
 - Date: 2026-07-26
 

@@ -9,19 +9,12 @@ out/
 *.so
 *.dylib
 
-# CMake
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
-*.cmake
-!CMakeLists.txt
 
 # IDE
 .vscode/
 .idea/
 *.xcodeproj/
-# The iPhone capture app project is source, not CMake output.
+# The iPhone capture app project is source.
 !ios/App/BaekARCapture.xcodeproj/
 *.xcworkspace/
 DerivedData/

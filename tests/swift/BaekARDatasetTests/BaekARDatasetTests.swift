@@ -76,8 +76,7 @@ final class PNGEncoderTests: XCTestCase {
 }
 
 final class DatasetWriterTests: XCTestCase {
-    /// Writes a small dataset. CI sets BAEKAR_SWIFT_DATASET_OUT and then
-    /// replays the folder with the C++ reader (baekar_eval dataset).
+    /// Writes a small dataset. Set BAEKAR_SWIFT_DATASET_OUT to keep it.
     func testWritesTheBaekARFormat() throws {
         let fm = FileManager.default
         let directory: URL

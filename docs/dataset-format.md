@@ -1,6 +1,6 @@
 # BaekAR dataset format (version 1)
 
-A BaekAR dataset is a folder that the engine replays with `--replay DIR` and that `baekar_eval` scores. `--record DIR` writes it. The iPhone capture app (`ios/App`) writes the same layout through the Swift `DatasetWriter` (`Sources/BaekARDataset`), with JPEG colour, LiDAR depth, `pose_source: "arkit"` and 200 Hz IMU (specific force: about +9.81 m/s² upward at rest). Readers are in `Sources/BaekARDataset/DatasetReader.swift` and, for C++, `src/adapters/frame_source/DatasetSources.cpp`.
+A BaekAR dataset is a folder that the engine replays with `--replay DIR` and that `baekar-eval` scores. `--record DIR` writes it. The iPhone capture app (`ios/App`) writes the same layout through the Swift `DatasetWriter` (`Sources/BaekARDataset`), with JPEG colour, LiDAR depth, `pose_source: "arkit"` and 200 Hz IMU (specific force: about +9.81 m/s² upward at rest). The reader is `Sources/BaekARDataset/DatasetReader.swift`.
 
 ```text
 DIR/
@@ -48,13 +48,13 @@ timestamp,gx,gy,gz,ax,ay,az
 12.340000000,0.001,-0.002,0.000,0.02,-9.80,0.10
 ```
 
-Gyroscope in rad/s and accelerometer in m/s², in the device frame, on the same clock as `frames.csv`. The reader attaches the samples that fall after the previous frame (and at or before the current one) to each frame.
+Gyroscope in rad/s and accelerometer in m/s², in the device frame, on the same clock as `frames.csv`. `DatasetReader.imu` returns them all.
 
 ## Other formats `--replay` understands
 
 | Detected by | Format |
 |---|---|
 | `baekar_dataset.json` | this format |
-| `rgb.txt` + `depth.txt` | TUM RGB-D (colour, depth ÷ 5000, `groundtruth.txt`; intrinsics from the `freiburg1/2/3` folder name) |
+| `rgb.txt` | TUM RGB-D (colour, depth ÷ 5000, `groundtruth.txt`; intrinsics from the `freiburg1/2/3` folder name) |
 | `mav0/cam0/data.csv` | EuRoC MAV (cam0 greyscale, `imu0`, ground truth converted to the camera with `T_BS`) |
 | anything else | a folder of `*.png` / `*.jpg` images in name order |

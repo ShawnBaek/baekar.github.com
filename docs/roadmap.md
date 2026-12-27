@@ -15,7 +15,7 @@ A language model on the device then reads this memory. It can answer "where did 
 - The report has accuracy, time per frame, memory, energy and heat over ten minutes, and size on disk. Phone numbers come from a phone.
 - Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 133 KB today. Models are separate downloads, never part of the SDK.
 - Same Swift core on iOS, macOS, Linux and Android, with a short API and errors that say what to do.
-- The previous engine stays available for comparison.
+- `baekar-eval` compares it with the previous version on the same data.
 
 ## Milestones
 
@@ -23,7 +23,7 @@ A language model on the device then reads this memory. It can answer "where did 
 |---|---|---|
 | **S1 Swift engine** | Marker tracking, planar pose, pinch and drag, datasets, evaluation. No OpenCV, no Foundation in the engine. | Done |
 | **S2 Platforms** | One demo for macOS and Linux; C, JNI and Kotlin interface; Embedded Swift library for Android | Code done. Open: a check on a real Mac, iPhone and Android phone |
-| **S3 Retire C++** | Port what only C++ has and is still needed: Core ML models. Then remove `src/`, `apps/` and `legacy/` (2012 original: branch `snapshot/2012-original`). | After the Mac check, with the owner's approval |
+| **S3 Retire C++** | `src/`, `apps/`, `legacy/`, CMake and OpenCV are gone. Last state: commit `2fdd62a`; 2012 original: branch `snapshot/2012-original`. Core ML models return with M5. | Done |
 | **M1 Motion** | `MotionSample` input. The phone's gyroscope predicts where markers move and bridges fast motion and short occlusion. AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing a window by looking, and for spatial sound. | Next |
 | **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | |
 | **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | |
@@ -54,11 +54,11 @@ The owner wants BaekAR to stay open source, and may also use it in their own app
 
 What this means for the work:
 
-- Stop linking the bundled GPL-3.0 BRISK/AGAST. The engine already uses OpenCV's `cv::BRISK`.
+- No GPL code: the bundled BRISK/AGAST left with the C++ engine.
 - GPL-3.0 SLAM systems (LSD-SLAM, ORB-SLAM2/3, DSO, VINS-Mono, OpenVINS) are not wrapped. The yearly PR implements the method from its paper and may use permissive libraries (Ceres, Basalt, Open3D) as references.
 - Non-commercial models (SuperPoint/SuperGlue weights, the original Inria 3DGS, DUSt3R/MASt3R, NVIDIA instant-ngp) are not shipped. Each yearly PR picks a permissive alternative, or writes its own implementation.
-- 2012 code with unknown or non-commercial terms (HandyAR, `BaekARCamera`) stays in `legacy/` as a comparison baseline. It does not go into an app.
-- Every PR that adds a dependency or model records its license in `legacy/README.md` or a new `THIRD_PARTY.md`. Licenses are checked again when the PR is written; the names below are candidates, not approvals.
+- 2012 code with unknown or non-commercial terms (HandyAR, `BaekARCamera`) left with the C++ engine.
+- Every PR that adds a dependency or model records its license in `THIRD_PARTY.md`. Licenses are checked again when the PR is written; the names below are candidates, not approvals.
 
 ## Research to catch up with, 2013 to 2027
 
@@ -90,6 +90,8 @@ One focused report per year: research notes, one implementation, and a compariso
 - [CVPR 2026 awards](https://cvpr.thecvf.com/virtual/2026/awards_detail) and [ISMAR 2026 awards](https://www.ieeeismar.net/2026/awards/) for the rest of the field
 
 ## Earlier work on the C++ engine
+
+History. The code is in commit `2fdd62a`.
 
 | PR | Scope | Verified by |
 |---|---|---|

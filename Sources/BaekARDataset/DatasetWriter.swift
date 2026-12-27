@@ -1,5 +1,5 @@
 // Writes a BaekAR dataset folder (docs/dataset-format.md, version 1) that the
-// engine replays with `--replay DIR` and `baekar_eval` scores.
+// engine replays with `--replay DIR` and `baekar-eval` scores.
 
 import Foundation
 

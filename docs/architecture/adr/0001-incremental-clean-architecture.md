@@ -1,5 +1,7 @@
 # 0001: Refactor around the working engine
 
+> Superseded by [ADR 0004](0004-swift-engine.md). The C++ engine it describes was removed.
+
 - Status: Accepted
 - Date: 2026-07-26
 

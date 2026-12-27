@@ -14,7 +14,7 @@ jobs:
       - name: Build and test
         run: |
           swift --version
-          BAEKAR_SWIFT_DATASET_OUT="$PWD/swift_dataset" swift test -c release -Xswiftc -enable-testing
+          swift test -c release -Xswiftc -enable-testing
       - name: Ten-marker benchmark
         run: |
           swift build -c release --product baekar-eval
@@ -42,10 +42,6 @@ jobs:
         with:
           name: demo
           path: report
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swift-dataset
-          path: swift_dataset
 
   android:
     runs-on: ubuntu-24.04
@@ -119,63 +115,3 @@ jobs:
           xcodebuild -project ios/App/BaekARCapture.xcodeproj -scheme BaekARCapture \
             -destination 'generic/platform=iOS' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build
-
-  # The C++ engine, kept as the reference until the Swift app replaces it.
-  cpp-macos:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: brew install cmake glfw glm freeglut assimp
-      # Homebrew's `opencv` is OpenCV 5, and its deprecated `opencv@4` is at times
-      # built for other FFmpeg or protobuf versions than the ones it installs.
-      - uses: actions/cache@v4
-        id: opencv
-        with:
-          path: ~/opencv
-          key: opencv-4.14.0-macos-26-arm64-1
-      - name: Build OpenCV 4
-        if: steps.opencv.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL -o opencv.tar.gz https://github.com/opencv/opencv/archive/refs/tags/4.14.0.tar.gz
-          echo "ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e  opencv.tar.gz" | shasum -a 256 -c
-          mkdir "$RUNNER_TEMP/opencv" && tar xzf opencv.tar.gz -C "$RUNNER_TEMP/opencv" --strip-components 1
-          cmake -S "$RUNNER_TEMP/opencv" -B "$RUNNER_TEMP/opencv-build" -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$HOME/opencv" -DCMAKE_INSTALL_NAME_DIR="$HOME/opencv/lib" \
-            -DBUILD_LIST=calib3d,dnn,features2d,flann,highgui,imgcodecs,imgproc,objdetect,photo,stitching,video,videoio \
-            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF -DBUILD_JAVA=OFF \
-            -DBUILD_opencv_python3=OFF -DBUILD_ZLIB=ON -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_PROTOBUF=ON \
-            -DWITH_FFMPEG=OFF -DWITH_OPENEXR=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF \
-            -DWITH_GSTREAMER=OFF -DWITH_VTK=OFF -DWITH_ADE=OFF
-          cmake --build "$RUNNER_TEMP/opencv-build" --parallel --target install > opencv.log || { tail -50 opencv.log; exit 1; }
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR="$HOME/opencv/lib/cmake/opencv4"
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
-
-  cpp-linux:
-    runs-on: ubuntu-24.04
-    needs: swift-linux
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake libopencv-dev libglfw3-dev freeglut3-dev \
-            libglm-dev libassimp-dev xvfb
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
-      - uses: actions/download-artifact@v4
-        with:
-          name: swift-dataset
-          path: swift_dataset
-      - name: Dataset written by Swift, read back by the C++ engine
-        run: |
-          ./build/baekar_eval dataset swift_dataset --out swift_report | tee swift_dataset.txt
-          grep -q "5 frames, 5 with depth, 4 with pose, 50 IMU samples" swift_dataset.txt
