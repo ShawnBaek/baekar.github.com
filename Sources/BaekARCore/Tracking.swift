@@ -1,4 +1,3 @@
-import Foundation
 
 /// Corners of a marker, clockwise from the marker image's top-left corner.
 public struct Quad: Equatable, Sendable {

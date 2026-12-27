@@ -1,5 +1,4 @@
 import BaekARCore
-import Foundation
 
 /// Camera pose from a flat target, by decomposing its homography and
 /// minimizing the reprojection error.
@@ -54,6 +53,14 @@ public enum PlanarPose {
         return solutions.filter { $0.rmsError <= best.rmsError * 1.5 + 0.15 }.min {
             angle($0.pose, previous) < angle($1.pose, previous)
         }
+    }
+
+    /// camera_from_marker for a marker image seen at `corners`. Marker units:
+    /// height 1, origin at the centre, x right, y down, z into the marker.
+    public static func marker(width: Int, height: Int, corners: Quad, intrinsics: Intrinsics, previous: Pose? = nil) -> Pose? {
+        let w = Double(width - 1) / Double(height - 1) / 2
+        return solve(target: [Point2(-w, -0.5), Point2(w, -0.5), Point2(w, 0.5), Point2(-w, 0.5)],
+                     image: corners.points, intrinsics: intrinsics, previous: previous)?.pose
     }
 
     private static func angle(_ a: Pose, _ b: Pose) -> Double { (a.r.transpose * b.r).rotationAngleDegrees }

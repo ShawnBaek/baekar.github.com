@@ -1,5 +1,4 @@
 import BaekARCore
-import Foundation
 
 extension GrayImage {
     /// Separable [1 4 6 4 1] / 16 smoothing with replicated borders.

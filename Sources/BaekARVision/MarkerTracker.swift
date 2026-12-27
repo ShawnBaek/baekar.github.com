@@ -7,7 +7,6 @@
 // frame to frame, which is what made the C++ multi-marker outlines drift.
 
 import BaekARCore
-import Foundation
 
 public enum MarkerTrackerError: Error, Equatable, CustomStringConvertible {
     case noMarkers
@@ -16,8 +15,8 @@ public enum MarkerTrackerError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .noMarkers: return "no marker images"
-        case .tooFewFeatures(let name): return "\(name) has too little texture to track"
+        case .noMarkers: return "no marker images were given; pass at least one"
+        case .tooFewFeatures(let name): return "\(name) has too little texture to track; use a sharp picture with many corners, at least 200 pixels on each side"
         case .ambiguous(let a, let b): return "\(a) and \(b) look too similar to tell apart; choose distinct images"
         }
     }
@@ -52,7 +51,7 @@ public final class MarkerTracker: MarkerTracking {
     private let flow = OpticalFlow()
     private let matcher: MarkerMatcher
 
-    public init(markers: [Marker], settings: Settings = Settings()) throws {
+    public init(markers: [Marker], settings: Settings = Settings()) throws(MarkerTrackerError) {
         guard !markers.isEmpty else { throw MarkerTrackerError.noMarkers }
         self.settings = settings
         matcher = MarkerMatcher(minimumMatches: settings.minimumMatches, minimumInliers: settings.minimumInliers)

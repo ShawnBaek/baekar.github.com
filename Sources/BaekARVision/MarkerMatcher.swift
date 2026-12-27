@@ -1,5 +1,4 @@
 import BaekARCore
-import Foundation
 
 /// A reference image prepared for tracking.
 struct MarkerTarget: Sendable {
@@ -68,10 +67,10 @@ struct MarkerMatcher: Sendable {
         var inliers = 0
         for _ in 0..<passes {
             let q = target.outline.map(h.project), margin = 8.0
-            let x0 = Int(max(0, (q.points.map(\.x).min()! - margin).rounded(.down)))
-            let y0 = Int(max(0, (q.points.map(\.y).min()! - margin).rounded(.down)))
-            let x1 = Int(min(Double(gray.width), q.points.map(\.x).max()! + margin))
-            let y1 = Int(min(Double(gray.height), q.points.map(\.y).max()! + margin))
+            let x0 = Int(max(0, (q.points.map { $0.x }.min()! - margin).rounded(.down)))
+            let y0 = Int(max(0, (q.points.map { $0.y }.min()! - margin).rounded(.down)))
+            let x1 = Int(min(Double(gray.width), q.points.map { $0.x }.max()! + margin))
+            let y1 = Int(min(Double(gray.height), q.points.map { $0.y }.max()! + margin))
             guard x1 - x0 >= 24, y1 - y0 >= 24, let inverse = h.inverse else { return nil }
             let drawn = draw(target, inverse, x0, y0, x1 - x0, y1 - y0)
             let seen = crop(gray, x0, y0, x1 - x0, y1 - y0)

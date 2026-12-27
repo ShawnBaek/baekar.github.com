@@ -24,10 +24,76 @@ jobs:
           done
           "$(swift build -c release --show-bin-path)/baekar-eval" markers $markers --frames 300 --out report
           cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Demo without a window
+        run: |
+          swift build -c release --product BaekARApp
+          "$(swift build -c release --show-bin-path)/BaekARApp" --simulate --content assets/image/grafi.jpg \
+            --frames 60 --screenshot report/demo.png | grep "60 frames, marker found in 60"
+      - name: Small native library
+        run: |
+          apt-get update && apt-get install -y gcc-aarch64-linux-gnu qemu-user-static
+          scripts/build_native.sh linux native
+          scripts/build_native.sh linux-arm64 native-arm64
+          clang -O1 -Iinclude tests/native/smoke.c -o smoke -Lnative -lBaekARNative -lm -Wl,-rpath,"$PWD/native"
+          ./smoke
+          aarch64-linux-gnu-gcc -O1 -Iinclude tests/native/smoke.c -o smoke-arm64 -Lnative-arm64 -lBaekARNative -lm
+          qemu-aarch64-static -L /usr/aarch64-linux-gnu -E LD_LIBRARY_PATH="$PWD/native-arm64" ./smoke-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo
+          path: report
       - uses: actions/upload-artifact@v4
         with:
           name: swift-dataset
           path: swift_dataset
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift 6.4.4 compiler
+        run: |
+          docker create --name swift swift:6.4.4-noble
+          mkdir "$RUNNER_TEMP/swift" && docker cp swift:/usr "$RUNNER_TEMP/swift/usr"
+          echo "$RUNNER_TEMP/swift/usr/bin" > "$RUNNER_TEMP/swift_path"
+      - name: Build the library, the AAR and the demo app
+        run: |
+          export PATH="$(cat "$RUNNER_TEMP/swift_path"):$PATH"
+          export JAVA_HOME="$JAVA_HOME_21_X64" ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/build_android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            android/sdk/build/outputs/aar
+            android/demo/build/outputs/apk
+      - name: Run on an Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" && mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 400 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang -O1 -Iinclude \
+            tests/native/smoke.c -o smoke -Landroid/sdk/src/main/jniLibs/x86_64 -lBaekARNative -lm
+          "$adb" push smoke android/sdk/src/main/jniLibs/x86_64/libBaekARNative.so /data/local/tmp/
+          "$adb" shell 'cd /data/local/tmp && chmod +x smoke && LD_LIBRARY_PATH=. ./smoke'
+          "$adb" install -g android/demo/build/outputs/apk/debug/demo-debug.apk
+          "$adb" shell am start -W -n com.baekar.demo/.MainActivity
+          sleep 15
+          "$adb" exec-out screencap -p > demo.png
+          "$adb" logcat -d -s AndroidRuntime:E | tail -30
+          "$adb" shell pidof com.baekar.demo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshot
+          path: demo.png
+          if-no-files-found: ignore
 
   swift-apple:
     runs-on: xcode-27
@@ -37,6 +103,17 @@ jobs:
         run: |
           swift --version
           swift test -c release -Xswiftc -enable-testing
+      - name: App bundle, and the demo without a window
+        run: |
+          scripts/make_app.sh
+          dist/BaekAR.app/Contents/MacOS/BaekAR --headless --simulate --frames 60 | grep "60 frames, marker found in 60"
+      - name: The demo window, drawn with Metal
+        run: |
+          dist/BaekAR.app/Contents/MacOS/BaekAR --simulate --content assets/image/grafi.jpg --frames 60 --screenshot window.png &
+          app=$!
+          for i in $(seq 60); do kill -0 $app 2>/dev/null || break; sleep 1; done
+          wait $app
+          test -s window.png
       - name: Build the capture app for iOS devices (unsigned)
         run: |
           xcodebuild -project ios/App/BaekARCapture.xcodeproj -scheme BaekARCapture \

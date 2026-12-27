@@ -1,0 +1,42 @@
+/* BaekAR engine, C interface of the BaekARNative library.
+ *
+ *   void *e = baekar_create();
+ *   baekar_add_marker(e, gray, width, height, width);
+ *   if (baekar_start(e) == BAEKAR_OK) {
+ *       float out[BAEKAR_VALUES_PER_MARKER];
+ *       int found = baekar_process(e, frame, 640, 480, 640, fx, fy, cx, cy, out);
+ *   }
+ *   baekar_destroy(e);
+ *
+ * One engine must be used by one thread at a time. Images are 8-bit grey,
+ * `stride` is bytes per row. Nothing leaves the device.
+ */
+#ifndef BAEKAR_H
+#define BAEKAR_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Per marker: found (0 or 1); corners x0 y0 ... x3 y3 in pixels, clockwise
+ * from the marker's top left; camera_from_marker as 3x4 row-major.
+ * Marker units: height 1, origin at the centre, x right, y down, z inwards. */
+#define BAEKAR_VALUES_PER_MARKER 21
+
+enum { BAEKAR_OK = 0, BAEKAR_NO_MARKERS = 1, BAEKAR_TOO_FEW_FEATURES = 2, BAEKAR_AMBIGUOUS = 3 };
+
+void *baekar_create(void);
+void baekar_destroy(void *engine);
+/* Returns the marker's index, or -1. */
+int32_t baekar_add_marker(void *engine, const uint8_t *gray, int32_t width, int32_t height, int32_t stride);
+/* Call after the last marker was added. */
+int32_t baekar_start(void *engine);
+/* `out` holds BAEKAR_VALUES_PER_MARKER floats per marker. Returns the number
+ * of markers found, or -1. */
+int32_t baekar_process(void *engine, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
+                       double fx, double fy, double cx, double cy, float *out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

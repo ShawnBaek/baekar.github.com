@@ -1,4 +1,3 @@
-import Foundation
 
 /// 8-bit greyscale image, row-major, no padding.
 public struct GrayImage: Equatable, Sendable {

@@ -1,5 +1,4 @@
 import BaekARCore
-import Foundation
 
 public struct HomographyFit: Sendable {
     public var homography: Mat3

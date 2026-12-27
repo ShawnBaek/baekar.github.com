@@ -42,3 +42,10 @@ xcuserdata/
 # Swift package
 .build/
 .swiftpm/
+dist/
+
+# Android
+.gradle/
+local.properties
+android/sdk/src/main/jniLibs/
+android/demo/src/main/assets/

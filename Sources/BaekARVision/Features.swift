@@ -5,7 +5,6 @@
 // engine's BRISK.
 
 import BaekARCore
-import Foundation
 
 public struct Descriptor: Equatable, Sendable {
     public var a: UInt64 = 0, b: UInt64 = 0, c: UInt64 = 0, d: UInt64 = 0

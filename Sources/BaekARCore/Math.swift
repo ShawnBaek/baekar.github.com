@@ -1,6 +1,5 @@
 // Small fixed-size linear algebra. Plain Swift (no simd) so it builds on Linux.
 
-import Foundation
 
 public struct Point2: Equatable, Sendable {
     public var x: Double
@@ -178,7 +177,7 @@ public func solveLinearSystem(_ a: [Double], _ b: [Double]) -> [Double]? {
             return true
         }
     }
-    return ok && b.allSatisfy(\.isFinite) ? b : nil
+    return ok && b.allSatisfy { $0.isFinite } ? b : nil
 }
 
 /// Eigenvector of the largest eigenvalue of a symmetric matrix (Jacobi).

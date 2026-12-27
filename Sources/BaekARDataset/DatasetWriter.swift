@@ -4,7 +4,7 @@
 import Foundation
 
 /// An already-encoded colour image (JPEG or PNG bytes).
-public struct EncodedImage {
+public struct EncodedImage: Sendable {
     public var data: Data
     public var fileExtension: String  // "jpg" or "png"
 
@@ -15,7 +15,7 @@ public struct EncodedImage {
 }
 
 /// Depth in millimetres, row-major, 0 = unknown.
-public struct DepthMillimetres {
+public struct DepthMillimetres: Sendable {
     public var width: Int
     public var height: Int
     public var values: [UInt16]
@@ -38,7 +38,7 @@ public struct DepthMillimetres {
     }
 }
 
-public struct DatasetFrame {
+public struct DatasetFrame: Sendable {
     public var timestamp: Double  // seconds, device clock
     public var rgb: EncodedImage
     public var intrinsics: Intrinsics  // of `rgb`
@@ -55,7 +55,7 @@ public struct DatasetFrame {
     }
 }
 
-public struct ImuSample {
+public struct ImuSample: Sendable {
     public var timestamp: Double  // seconds, same clock as frames
     public var gyro: (x: Double, y: Double, z: Double)  // rad/s, device frame
     public var accel: (x: Double, y: Double, z: Double)  // m/s^2, device frame

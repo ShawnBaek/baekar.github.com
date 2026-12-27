@@ -16,9 +16,7 @@ public final class CaptureModel: ObservableObject {
     public let recorder = CaptureRecorder()
 
     public init() {
-        recorder.onStatus = { [weak self] status in
-            Task { @MainActor in self?.status = status }
-        }
+        recorder.onStatus = { [weak self] in self?.status = $0 }
     }
 
     public func toggleRecording() {

@@ -1,4 +1,3 @@
-import Foundation
 
 /// The 21 joints of one hand, in the order MediaPipe and Apple Vision share.
 public enum HandJoint: Int, CaseIterable, Sendable {

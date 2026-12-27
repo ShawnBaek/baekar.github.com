@@ -2,7 +2,6 @@
 // (docs/dataset-format.md): OpenCV camera axes (x right, y down, z forward),
 // metres, Hamilton quaternions. Plain Swift (no simd) so it builds on Linux.
 
-import Foundation
 
 /// world_from_camera rigid transform. `rotation` is row-major 3x3.
 public struct Pose: Equatable, Sendable {

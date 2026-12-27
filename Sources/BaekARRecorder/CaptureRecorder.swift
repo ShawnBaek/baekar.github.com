@@ -10,7 +10,7 @@ import CoreImage
 import CoreMotion
 import Foundation
 
-public struct CaptureStatus: Equatable {
+public struct CaptureStatus: Equatable, Sendable {
     public var isRecording = false
     public var framesRecorded = 0
     public var framesDropped = 0
@@ -29,7 +29,8 @@ public struct CaptureStatus: Equatable {
     }
 }
 
-public final class CaptureRecorder: NSObject, ARSessionDelegate {
+@MainActor
+public final class CaptureRecorder: NSObject, @MainActor ARSessionDelegate {
     public struct Options {
         /// Record every n-th ARKit frame (ARKit runs at 60 fps).
         public var frameStride = 2
@@ -42,22 +43,15 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
 
     public let session = ARSession()
     public var options = Options()
-    /// Called on the main queue.
-    public var onStatus: ((CaptureStatus) -> Void)?
+    public var onStatus: (@MainActor (CaptureStatus) -> Void)?
 
-    private let writerQueue = DispatchQueue(label: "com.baekar.capture.writer", qos: .userInitiated)
+    private let recording = RecordingQueue()
     private let motion = CMMotionManager()
     private let motionQueue = OperationQueue()
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
-    // Main queue.
     private var status = CaptureStatus()
     private var frameCounter = 0
     private var framesInFlight = 0
-
-    // Writer queue.
-    private var writer: DatasetWriter?
-    private var pendingImu: [ImuSample] = []
 
     public override init() {
         super.init()
@@ -84,7 +78,6 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
     /// Starts writing to Documents/Recordings/<date>. Returns the folder.
     @discardableResult
     public func startRecording() throws -> URL {
-        precondition(Thread.isMainThread)
         let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                     appropriateFor: nil, create: true)
         let formatter = DateFormatter()
@@ -93,10 +86,7 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
             .appendingPathComponent(formatter.string(from: Date()), isDirectory: true)
         let newWriter = try DatasetWriter(directory: directory, device: CaptureRecorder.deviceName() + ", wide camera",
                                           poseSource: "arkit")
-        writerQueue.sync {
-            writer = newWriter
-            pendingImu.removeAll()
-        }
+        recording.start(newWriter)
         status = CaptureStatus(isRecording: true, hasDepth: status.hasDepth, tracking: status.tracking,
                                directory: directory)
         frameCounter = 0
@@ -106,21 +96,14 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
     }
 
     public func stopRecording() {
-        precondition(Thread.isMainThread)
         guard status.isRecording else { return }
         motion.stopDeviceMotionUpdates()
         status.isRecording = false
         publish()
-        writerQueue.async { [weak self] in
-            guard let self, let writer = self.writer else { return }
-            try? writer.append(imu: self.pendingImu)
-            self.pendingImu.removeAll()
-            try? writer.finish()
-            self.writer = nil
-        }
+        recording.finish()
     }
 
-    // MARK: ARSessionDelegate (main queue)
+    // MARK: ARSessionDelegate (ARKit calls it on the main queue)
 
     public func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let tracking = CaptureRecorder.describe(frame.camera.trackingState)
@@ -160,27 +143,12 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
         let quality = options.jpegQuality
 
         framesInFlight += 1
-        writerQueue.async { [weak self] in
+        recording.append(image: image, quality: quality, depthMap: depthMap, timestamp: timestamp,
+                         intrinsics: intrinsics, pose: pose) { [weak self] written in
             guard let self else { return }
-            var written = false
-            if let writer = self.writer, let jpeg = self.jpeg(image, quality: quality) {
-                let depth = depthMap.flatMap(CaptureRecorder.depthMillimetres)
-                do {
-                    try writer.append(imu: self.pendingImu)
-                    self.pendingImu.removeAll()
-                    try writer.append(DatasetFrame(timestamp: timestamp,
-                                                   rgb: EncodedImage(data: jpeg, fileExtension: "jpg"),
-                                                   intrinsics: intrinsics, depth: depth, pose: pose))
-                    written = true
-                } catch {
-                    NSLog("BaekAR capture: %@", String(describing: error))
-                }
-            }
-            DispatchQueue.main.async {
-                self.framesInFlight -= 1
-                if written { self.status.framesRecorded += 1 } else if self.status.isRecording { self.status.framesDropped += 1 }
-                self.publish()
-            }
+            framesInFlight -= 1
+            if written { status.framesRecorded += 1 } else if status.isRecording { status.framesDropped += 1 }
+            publish()
         }
     }
 
@@ -200,8 +168,8 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
         guard motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 1.0 / options.imuRate
         // Same clock as ARFrame.timestamp (seconds since boot).
-        motion.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
-            guard let self, let data else { return }
+        motion.startDeviceMotionUpdates(to: motionQueue) { @Sendable [recording, weak self] data, _ in
+            guard let data else { return }
             // Total acceleration (gravity + user) in g, sign as the raw
             // accelerometer; an IMU's specific force is its negative.
             let g0 = 9.80665
@@ -211,34 +179,8 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
             let sample = ImuSample(timestamp: data.timestamp,
                                    gyro: (data.rotationRate.x, data.rotationRate.y, data.rotationRate.z),
                                    accel: (-total.0 * g0, -total.1 * g0, -total.2 * g0))
-            self.writerQueue.async {
-                guard self.writer != nil else { return }
-                self.pendingImu.append(sample)
-                DispatchQueue.main.async { self.status.imuSamples += 1 }
-            }
+            recording.append(sample) { self?.status.imuSamples += 1 }
         }
-    }
-
-    private func jpeg(_ pixelBuffer: CVPixelBuffer, quality: Double) -> Data? {
-        let image = CIImage(cvPixelBuffer: pixelBuffer)
-        guard let colourSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        return ciContext.jpegRepresentation(of: image, colorSpace: colourSpace, options: [key: quality])
-    }
-
-    private static func depthMillimetres(_ depthMap: CVPixelBuffer) -> DepthMillimetres? {
-        guard CVPixelBufferGetPixelFormatType(depthMap) == kCVPixelFormatType_DepthFloat32 else { return nil }
-        CVPixelBufferLockBaseAddress(depthMap, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(depthMap, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(depthMap) else { return nil }
-        let width = CVPixelBufferGetWidth(depthMap), height = CVPixelBufferGetHeight(depthMap)
-        let rowBytes = CVPixelBufferGetBytesPerRow(depthMap)
-        var metres = [Float](repeating: 0, count: width * height)
-        for y in 0..<height {
-            let row = base.advanced(by: y * rowBytes).assumingMemoryBound(to: Float.self)
-            for x in 0..<width { metres[y * width + x] = row[x] }
-        }
-        return DepthMillimetres(width: width, height: height, metres: metres)
     }
 
     private static func describe(_ state: ARCamera.TrackingState) -> String {
@@ -262,6 +204,90 @@ public final class CaptureRecorder: NSObject, ARSessionDelegate {
         return withUnsafeBytes(of: &info.machine) { buffer in
             String(decoding: buffer.prefix(while: { $0 != 0 }), as: UTF8.self)
         }
+    }
+}
+
+/// Writes a recording on its own queue. Unchecked because the writer and the
+/// waiting samples are only touched on `queue`.
+private final class RecordingQueue: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.baekar.capture.writer", qos: .userInitiated)
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private var writer: DatasetWriter?
+    private var pendingImu: [ImuSample] = []
+
+    func start(_ newWriter: sending DatasetWriter) {
+        nonisolated(unsafe) let newWriter = newWriter
+        queue.sync {
+            writer = newWriter
+            pendingImu.removeAll()
+        }
+    }
+
+    func finish() {
+        queue.async { [self] in
+            guard let writer else { return }
+            do {
+                try writer.append(imu: pendingImu)
+                try writer.finish()
+            } catch {
+                NSLog("BaekAR capture: %@", String(describing: error))
+            }
+            pendingImu.removeAll()
+            self.writer = nil
+        }
+    }
+
+    func append(_ sample: ImuSample, stored: @escaping @MainActor @Sendable () -> Void) {
+        queue.async { [self] in
+            guard writer != nil else { return }
+            pendingImu.append(sample)
+            Task { @MainActor in stored() }
+        }
+    }
+
+    func append(image: CVPixelBuffer, quality: Double, depthMap: CVPixelBuffer?, timestamp: Double,
+                intrinsics: Intrinsics, pose: Pose?, done: @escaping @MainActor @Sendable (_ written: Bool) -> Void) {
+        // ARKit does not write to the buffers of a delivered frame.
+        nonisolated(unsafe) let image = image
+        nonisolated(unsafe) let depthMap = depthMap
+        queue.async { [self] in
+            var written = false
+            if let writer, let jpeg = jpeg(image, quality: quality) {
+                do {
+                    try writer.append(imu: pendingImu)
+                    pendingImu.removeAll()
+                    try writer.append(DatasetFrame(timestamp: timestamp, rgb: EncodedImage(data: jpeg, fileExtension: "jpg"),
+                                                   intrinsics: intrinsics, depth: depthMap.flatMap(Self.depthMillimetres),
+                                                   pose: pose))
+                    written = true
+                } catch {
+                    NSLog("BaekAR capture: %@", String(describing: error))
+                }
+            }
+            Task { @MainActor [written] in done(written) }
+        }
+    }
+
+    private func jpeg(_ pixelBuffer: CVPixelBuffer, quality: Double) -> Data? {
+        let image = CIImage(cvPixelBuffer: pixelBuffer)
+        guard let colourSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return ciContext.jpegRepresentation(of: image, colorSpace: colourSpace, options: [key: quality])
+    }
+
+    private static func depthMillimetres(_ depthMap: CVPixelBuffer) -> DepthMillimetres? {
+        guard CVPixelBufferGetPixelFormatType(depthMap) == kCVPixelFormatType_DepthFloat32 else { return nil }
+        CVPixelBufferLockBaseAddress(depthMap, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(depthMap, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(depthMap) else { return nil }
+        let width = CVPixelBufferGetWidth(depthMap), height = CVPixelBufferGetHeight(depthMap)
+        let rowBytes = CVPixelBufferGetBytesPerRow(depthMap)
+        var metres = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let row = base.advanced(by: y * rowBytes).assumingMemoryBound(to: Float.self)
+            for x in 0..<width { metres[y * width + x] = row[x] }
+        }
+        return DepthMillimetres(width: width, height: height, metres: metres)
     }
 }
 #endif

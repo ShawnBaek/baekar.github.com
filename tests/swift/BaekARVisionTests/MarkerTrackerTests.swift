@@ -91,14 +91,15 @@ final class MarkerTrackerTests: XCTestCase {
     /// Live video: skipped frames are fine, mixed results are not.
     func testBackgroundTracker() throws {
         let m = try load(["yejin", "cola"])
-        let source = SyntheticSource(markers: m.map(\.image)), background = BackgroundTracker(try tracker(m))
+        let source = SyntheticSource(markers: m.map(\.image)), live = try tracker(m)
+        let background = LatestWorker<Frame, [MarkerObservation]> { live.process($0) }
         for _ in 0..<60 {
             background.submit(source.next()!)
-            let latest = background.latest
+            let latest = background.latest ?? []
             XCTAssertLessThanOrEqual(Set(latest.map(\.frameSequence)).count, 1)
         }
         background.stop()
-        XCTAssertEqual(background.latest.count, 2)
+        XCTAssertEqual(background.latest?.count, 2)
         let last = background.latest
         background.submit(source.next()!)
         XCTAssertEqual(background.latest, last)

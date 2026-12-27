@@ -1,5 +1,4 @@
 import BaekARCore
-import Foundation
 
 /// Pyramidal Lucas-Kanade tracking (Bouguet's inverse formulation). Patches
 /// are compared after removing their mean, so brightness changes do not move
