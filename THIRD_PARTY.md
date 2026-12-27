@@ -11,4 +11,3 @@ None, apart from Apple and Android system frameworks. `assets/marker/baekar.png`
 | Path | Notes |
 |---|---|
 | `assets/image/` | Marker photos from the 2012 project. Some show people; confirm consent before redistributing outside this repository. |
-| `assets/meshes/`, `assets/handyar/`, `assets/calibration/` | Produced by the 2012 BaekAR project |
