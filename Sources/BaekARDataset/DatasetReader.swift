@@ -4,7 +4,8 @@ public struct DatasetReaderError: Error, CustomStringConvertible {
     public var description: String
 }
 
-/// Reads a recording folder: the BaekAR format (docs/dataset-format.md, version 1), TUM RGB-D or EuRoC MAV.
+/// Reads a recording folder: the BaekAR format (docs/dataset-format.md, version 1), TUM RGB-D,
+/// EuRoC MAV, or plain images in name order.
 public final class DatasetReader: FrameSource {
     private struct Metadata: Decodable {
         struct Camera: Decodable {
@@ -45,8 +46,24 @@ public final class DatasetReader: FrameSource {
         } else if has("mav0/cam0/data.csv") {
             try self.init(euroc: directory)
         } else {
-            throw DatasetReaderError(description: "\(directory.path) is not a recording. Expected baekar_dataset.json (BaekAR), rgb.txt (TUM RGB-D) or mav0/cam0/data.csv (EuRoC)")
+            try self.init(images: directory)
         }
+    }
+
+    /// Plain images, taken as 30 frames per second.
+    private init(images directory: URL) throws {
+        self.directory = directory
+        name = "images \(directory.lastPathComponent)"
+        device = ""
+        depthPerMillimetre = 1
+        intrinsics = nil
+        imu = []
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { ["png", "jpg", "jpeg"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }.sorted()
+        guard !files.isEmpty else {
+            throw DatasetReaderError(description: "\(directory.path) is not a recording. Expected baekar_dataset.json (BaekAR), rgb.txt (TUM RGB-D), mav0/cam0/data.csv (EuRoC), or PNG and JPEG images")
+        }
+        rows = files.enumerated().map { Row(timestamp: Double($0.offset) / 30, rgb: $0.element, depth: "", pose: nil) }
     }
 
     /// The BaekAR format.

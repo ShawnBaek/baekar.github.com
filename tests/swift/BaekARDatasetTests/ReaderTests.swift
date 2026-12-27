@@ -112,6 +112,17 @@ final class ReaderTests: XCTestCase {
         XCTAssertNil(try reader.next())
     }
 
+    func testReadsPlainImagesInNameOrder() throws {
+        for (name, value) in [("b.png", 2), ("a.PNG", 1)] {
+            try write(name, PNGEncoder.encodeRGB8(width: 1, height: 1, pixels: [UInt8](repeating: UInt8(value), count: 3)))
+        }
+        try write(["notes.txt": "x"])
+        let reader = try DatasetReader(directory: directory)
+        XCTAssertEqual(try reader.next()?.image.pixels, [1, 1, 1])
+        XCTAssertEqual(try reader.next()?.image.pixels, [2, 2, 2])
+        XCTAssertNil(try reader.next())
+    }
+
     func testUnknownFolderSaysWhatIsExpected() throws {
         try write(["readme.txt": "x"])
         XCTAssertThrowsError(try DatasetReader(directory: directory)) { XCTAssertTrue("\($0)".contains("rgb.txt"), "\($0)") }

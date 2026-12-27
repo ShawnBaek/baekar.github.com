@@ -15,7 +15,8 @@ struct Options {
 
       --marker IMAGE       marker image (JPEG or PNG); repeat for several markers
       --simulate           synthetic camera looking at the markers; no camera needed
-      --replay DIR         play a recorded dataset (see docs/dataset-format.md)
+      --replay DIR         play a recording: BaekAR, TUM RGB-D, EuRoC or a
+                           folder of images (see docs/dataset-format.md)
       --camera N           camera number (macOS; default: the system's choice)
       --record DIR         save the input frames as a dataset
       --content IMAGE      show an image on the first marker

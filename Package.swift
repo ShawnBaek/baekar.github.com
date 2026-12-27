@@ -59,5 +59,7 @@ let package = Package(
                     path: "tests/swift/BaekAREvaluationTests"),
         .testTarget(name: "BaekARDatasetTests", dependencies: ["BaekARDataset", "BaekARImageIO"],
                     path: "tests/swift/BaekARDatasetTests"),
+        .testTarget(name: "BaekARAppTests", dependencies: ["BaekARApp"],
+                    path: "tests/swift/BaekARAppTests"),
     ]
 )
