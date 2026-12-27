@@ -57,3 +57,21 @@ public func jniProcess(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64
                          address(env, motion, bytes: 12 * 8, elementSize: 8)?.assumingMemoryBound(to: Double.self),
                          values.assumingMemoryBound(to: Float.self))
 }
+
+@c(Java_com_baekar_engine_VisualOdometry_nativeCreate)
+public func jniOdometryCreate(_ env: JNIEnv, _ type: UnsafeRawPointer?) -> Int64 { Int64(Int(bitPattern: baekarOdometryCreate())) }
+
+@c(Java_com_baekar_engine_VisualOdometry_nativeDestroy)
+public func jniOdometryDestroy(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) { baekarOdometryDestroy(pointer(handle)) }
+
+@c(Java_com_baekar_engine_VisualOdometry_nativeUpdate)
+public func jniOdometryUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ gray: UnsafeRawPointer?,
+                              _ width: Int32, _ height: Int32, _ stride: Int32, _ fx: Double, _ fy: Double,
+                              _ cx: Double, _ cy: Double, _ motion: UnsafeRawPointer?, _ out: UnsafeRawPointer?) -> Int32 {
+    guard let odometry = pointer(handle),
+          let pixels = address(env, gray, bytes: imageBytes(width, height, stride)),
+          let values = address(env, out, bytes: 12 * 4, elementSize: 4) else { return -1 }
+    return baekarOdometryUpdate(odometry, pixels.assumingMemoryBound(to: UInt8.self), width, height, stride, fx, fy, cx, cy,
+                                address(env, motion, bytes: 12 * 8, elementSize: 8)?.assumingMemoryBound(to: Double.self),
+                                values.assumingMemoryBound(to: Float.self))
+}

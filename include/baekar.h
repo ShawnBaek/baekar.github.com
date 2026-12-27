@@ -41,6 +41,21 @@ int32_t baekar_start(void *engine);
 int32_t baekar_process(void *engine, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
                        double fx, double fy, double cx, double cy, const double *motion, float *out);
 
+/* Camera motion without a marker. One object, one thread at a time.
+ * The world begins at the first camera position. Move the camera sideways a
+ * little to start. One camera cannot tell sizes: 1 unit is the typical
+ * distance of the scene at the start. fx, fy, cx and cy must be right.
+ * After BAEKAR_LOST the next frame starts a new, unrelated world. */
+enum { BAEKAR_STARTING = 0, BAEKAR_TRACKING = 1, BAEKAR_LOST = 2 };
+
+void *baekar_odometry_create(void);
+void baekar_odometry_destroy(void *odometry);
+/* Returns one of the states above, or -1 for bad input. `motion` is as for
+ * baekar_process. When tracking, `out` receives world_from_camera as 3x4
+ * row-major. */
+int32_t baekar_odometry_update(void *odometry, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
+                               double fx, double fy, double cx, double cy, const double *motion, float out[12]);
+
 #ifdef __cplusplus
 }
 #endif

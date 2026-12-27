@@ -70,6 +70,25 @@ let result = session.update(gray, camera: intrinsics, motion: motion)
 
 A marker with `isPredicted` was not seen in this frame; the sensors placed it where it was a moment ago, for up to 15 frames. AirPods know where the head points: `HeadPointer` turns `CMHeadphoneMotionManager` attitudes into the `gaze:` position. Try it on a Mac with `open dist/BaekAR.app --args --head --window Safari`.
 
+### Without a marker
+
+`VisualOdometry` follows the camera through a place it has never seen:
+
+```swift
+let odometry = VisualOdometry()
+
+// For every frame. `camera` must be right here; `motion` is optional.
+let position = odometry.update(gray, camera: intrinsics, motion: motion)
+if let pose = position.pose {
+    print(pose)                   // world_from_camera
+    print(position.points.count)  // known points in view, with their place in the world
+}
+```
+
+- Move the camera sideways a little to start. Turning on the spot shows no depth, so it keeps `.starting`.
+- The world begins at the first camera position. One camera cannot tell sizes: 1 unit is the typical distance of the scene at the start.
+- `.lost` means that the view changed too much. The next frame starts a new world, and `position.world` counts up. Recognizing a place again is the next milestone.
+
 ## Use it in Kotlin
 
 `scripts/build_android.sh` builds the AAR and a camera demo.
@@ -81,6 +100,8 @@ ar.close()
 ```
 
 `MotionTracker(context, sensorOrientation)` reads the phone's sensors; pass `motion = tracker.at(middleOfExposure, exposure)` to `process`. The [demo](android/demo/src/main/java/com/baekar/demo/MainActivity.kt) shows how to get these times from Camera2.
+
+`VisualOdometry().update(...)` follows the camera without a marker, as in Swift.
 
 ## Use it from C and other languages
 
@@ -102,6 +123,7 @@ ar.close()
 | | macOS 15+ | iOS 18+ | Linux | Android 7+ |
 |---|---|---|---|---|
 | Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
+| Camera motion without a marker | yes | yes | yes | yes |
 | Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
 | Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
 | Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
@@ -112,8 +134,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 150 KB | 74 KB |
-| x86-64, Embedded Swift, needs only libc | 183 KB | 85 KB |
+| arm64, Embedded Swift, needs only libc | 232 KB | 116 KB |
+| x86-64, Embedded Swift, needs only libc | 298 KB | 137 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -140,6 +162,25 @@ swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frame
 swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --shake 12 --exposure 0.01 --noise 4 --out report   # add --no-motion to compare
 ```
 
+Camera motion without a marker. The error is the distance between the estimated and the true camera position (RMSE), after fitting position, rotation and scale once for the whole path:
+
+| | Path | Error with gyroscope | Without | Median time |
+|---|---|---|---|---|
+| Synthetic room, looking outwards | 8 m | 0.5 cm | 0.3 cm | 3.2 ms |
+| Synthetic room, walking ahead | 10 m | 0.4 cm | 0.7 cm | 3.1 ms |
+| One flat wall | 12 m | 0.5 cm | 0.5 cm | 3.1 ms |
+| KITTI 2011_09_26 drive 1, a real car at 10 frames per second | 100 m | | 13 cm | 4.2 ms |
+| KITTI 2011_09_26 drive 35 | 58 m | | 8 cm | 4.3 ms |
+| KITTI 2011_09_28 drive 37 | 16 m | | 12 cm | 4.1 ms |
+
+The camera was never lost in these runs. New keyframes take longer: up to 12 ms in the room and 31 ms on KITTI's wider images. The KITTI drives are short, and fitting the scale hides part of the error, so do not compare these numbers with the KITTI leaderboard. A hand-held phone has not been measured yet.
+
+```bash
+swift run -c release baekar-eval odometry --path walk --noise 4 --out report   # or a recording: baekar-eval odometry DIR --out report
+```
+
+[`tools/kitti`](tools/kitti/kitti_to_baekar.py) says how to get the KITTI drives.
+
 ## Repository map
 
 | Path | What it is |
@@ -159,6 +200,14 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 ## Progress log
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+
+### M2 Camera motion without a marker, first part (2026-12-27)
+
+- `VisualOdometry` in Swift, C and Kotlin: it follows corners, works out the start from two pictures, and keeps improving the last seven keyframes together with the points they see.
+- First result on real recordings: 13 cm of error over 100 m of driving (KITTI), without losing the camera.
+- A flat wall allows two explanations of the same two pictures. A third picture in between decides, so walls work without sensors too.
+- The arm64 library grew from 150 to 232 KB.
+- Open: real sizes from the accelerometer, and a hand-held phone.
 
 ### M1 Motion sensors (2026-12-27)
 

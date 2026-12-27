@@ -11,6 +11,7 @@ let usage = """
 Usage:
   baekar-eval markers --marker IMAGE [--marker IMAGE ...] [--frames N] [--noise SIGMA]
               [--shake DEGREES [--exposure SECONDS] [--no-motion]] --out DIR
+  baekar-eval odometry [DIR | --path orbit|walk|wall] [--frames N] [--noise SIGMA] [--no-motion] --out DIR
   baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
   baekar-eval dataset DIR [--marker IMAGE ...]
 
@@ -92,6 +93,34 @@ func runMarkers(_ arguments: [String]) throws {
     print("report: \(out.path)/report.md")
 }
 
+/// Follows the camera through a recording, or through the synthetic room.
+func runOdometry(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--path", "--frames", "--noise", "--out"], flags: ["--no-motion"])
+    let source: any FrameSource
+    if let directory = a.rest.first {
+        source = try DatasetReader(directory: URL(fileURLWithPath: directory, isDirectory: true))
+    } else {
+        let name = a.values["--path"]?.last ?? "orbit"
+        guard let path = SyntheticRoomSource.Path(rawValue: name) else {
+            throw UsageError(description: "--path \(name): expected \(SyntheticRoomSource.Path.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
+        source = SyntheticRoomSource(path: path, noise: try a.number("--noise", 0.0, atLeast: 0))
+    }
+    let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
+    let limit = try a.number("--frames", a.rest.isEmpty ? 720 : Int.max, atLeast: 1)
+    let b = try OdometryBenchmark.run(source: source, frames: limit, usesMotion: !a.flags.contains("--no-motion"))
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    try TUMTrajectory.format(b.estimate).write(to: out.appendingPathComponent("estimate.txt"), atomically: true, encoding: .utf8)
+    print("\(b.frames) frames, started after \(b.startFrames), lost \(b.losses) times, then tracked in \(String(format: "%.1f", 100 * b.trackedRate)) %")
+    print("time per frame: \(ErrorStats(b.latency).description(unit: "ms"))")
+    let c = b.comparison
+    if c.matchedPoses >= 3 {
+        try Report.write(c, reference: b.reference, withScale: true, title: "Odometry: \(source.name)", to: out)
+        print("path \(String(format: "%.2f", b.length)) m, ATE: \(c.ate.description(unit: "m")), \(String(format: "%.2f", 100 * c.ate.rmse / max(1e-9, b.length))) % of the path")
+        print("RPE over 30 frames: \(c.rpeTranslation.description(unit: "m")); \(c.rpeRotation.description(unit: "deg"))")
+    }
+}
+
 func runTrajectory(_ arguments: [String]) throws {
     let a = try Arguments(arguments, options: ["--estimate", "--reference", "--max-diff", "--delta", "--out"], flags: ["--sim3"])
     let reference = try TUMTrajectory.read(try a.one("--reference"))
@@ -127,6 +156,7 @@ do {
     let arguments = Array(CommandLine.arguments.dropFirst())
     switch arguments.first {
     case "markers": try runMarkers(Array(arguments.dropFirst()))
+    case "odometry": try runOdometry(Array(arguments.dropFirst()))
     case "trajectory": try runTrajectory(Array(arguments.dropFirst()))
     case "dataset": try runDataset(Array(arguments.dropFirst()))
     case "--help", "-h": print(usage, terminator: "")

@@ -11,3 +11,11 @@ None, apart from Apple and Android system frameworks. `assets/marker/baekar.png`
 | Path | Notes |
 |---|---|
 | `assets/image/` | Marker photos from the 2012 project. Some show people; confirm consent before redistributing outside this repository. |
+
+## Measurements
+
+Not part of the repository; downloaded by whoever repeats them.
+
+| Dataset | License |
+|---|---|
+| [KITTI raw data](https://www.cvlibs.net/datasets/kitti/raw_data.php) (`tools/kitti`) | CC BY-NC-SA 3.0: for measuring only |

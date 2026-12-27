@@ -21,6 +21,29 @@ final class BindingsTests: XCTestCase {
         }
     }
 
+    func testOdometryThroughJNI() {
+        let room = SyntheticRoomSource(path: .orbit), k = room.intrinsics
+        withEnv { env in
+            let handle = jniOdometryCreate(env, nil)
+            defer { jniOdometryDestroy(env, nil, handle) }
+            var values = [Float](repeating: 0, count: 12), state: Int32 = 0
+            func update(outValues: Int64) -> Int32 {
+                var pixels = room.next()!.image.gray.pixels
+                return pixels.withUnsafeMutableBytes { p in
+                    values.withUnsafeMutableBytes { v in
+                        var gray = Buffer(address: p.baseAddress!, capacity: Int64(p.count))
+                        var out = Buffer(address: v.baseAddress!, capacity: outValues)
+                        return jniOdometryUpdate(env, nil, handle, &gray, 640, 480, 640, k.fx, k.fy, k.cx, k.cy, nil, &out)
+                    }
+                }
+            }
+            XCTAssertEqual(update(outValues: 11), -1)
+            for _ in 0..<40 { state = update(outValues: 12) }
+            XCTAssertEqual(state, 1)
+            XCTAssertGreaterThan(abs(values[3]) + abs(values[7]) + abs(values[11]), 0.05)
+        }
+    }
+
     func testTrackingThroughJNI() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

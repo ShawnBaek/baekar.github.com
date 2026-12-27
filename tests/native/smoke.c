@@ -53,6 +53,31 @@ int main(void) {
     CHECK(baekar_process(e, frame, FW, FH, FW, 576, 576, 320, 240, still, out) == 1 && out[0] == 2 && fabsf(out[1] - x) < 0.01f);
     CHECK(baekar_process(e, frame, FW, FH, FW, 576, 576, 320, 240, NULL, out) == 0);
     baekar_destroy(e);
+
+    /* Two layers at different distances pass a camera that moves to the right. */
+    static uint8_t far[FW * 2 * FH], view[FW * FH];
+    for (int i = 0; i < FW * 2 * FH; i++) far[i] = 120;
+    for (int k = 0; k < 2500; k++) {
+        int size = 4 + RANDOM(16), x0 = RANDOM(FW * 2 - 20), y0 = RANDOM(FH - 20), grey = RANDOM(256);
+        for (int y = y0; y < y0 + size; y++) for (int x = x0; x < x0 + size; x++) far[y * FW * 2 + x] = grey;
+    }
+    void *o = baekar_odometry_create();
+    float pose[12];
+    CHECK(baekar_odometry_update(o, view, FW, FH, FW - 1, 576, 576, 320, 240, NULL, pose) == -1);
+    int tracked = 0;
+    for (int f = 0; f < 60; f++) {
+        for (int y = 0; y < FH; y++) for (int x = 0; x < FW; x++) view[y * FW + x] = far[y * FW * 2 + x + 2 * f];
+        /* The near layer is twice as close, so it moves twice as fast. */
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            int c = x + 380 - 4 * f;
+            if (c >= 0 && c < FW) view[(y + 80) * FW + c] = marker[y * W + x];
+        }
+        tracked += baekar_odometry_update(o, view, FW, FH, FW, 576, 576, 320, 240, still, pose) == BAEKAR_TRACKING;
+    }
+    CHECK(tracked > 30);
+    CHECK(pose[3] > 0.1 && fabsf(pose[7]) < 0.02f * pose[3] && fabsf(pose[11]) < 0.05f * pose[3]);
+    baekar_odometry_destroy(o);
+    printf("odometry: %d of 60 frames tracked, moved (%.3f, %.3f, %.3f)\n", tracked, pose[3], pose[7], pose[11]);
     printf("ok: %d frames, worst corner error %.3f px, %.2f ms per frame\n", FRAMES, worst, ms / FRAMES);
     return 0;
 }

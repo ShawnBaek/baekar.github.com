@@ -11,6 +11,7 @@ swift test -c release -Xswiftc -enable-testing --filter BaekARVisionTests
 swift run -c release BaekARApp --headless --simulate --frames 60 --screenshot demo.png   # look at demo.png
 swift run -c release baekar-eval markers --marker assets/marker/baekar.png --out report  # accuracy and speed
 swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --shake 12 --exposure 0.01 --out report   # fast turns; --no-motion ignores the sensors
+swift run -c release baekar-eval odometry --path walk --noise 4 --out report   # camera motion without a marker; also orbit, wall, --no-motion or a recording
 scripts/build_native.sh linux out && clang -Iinclude tests/native/smoke.c -o smoke -Lout -lBaekARNative -lm -Wl,-rpath,$PWD/out && ./smoke
 scripts/make_app.sh          # macOS: dist/BaekAR.app
 scripts/build_android.sh     # AAR and demo; needs the Android SDK, the NDK and Gradle
@@ -27,6 +28,7 @@ Test in release mode; debug builds of the tracker are many times slower.
 - Everything runs offline. Do not add network access.
 - Error messages say what went wrong and what to do instead.
 - A change to tracking needs a `baekar-eval markers` run before and after, with one marker and with the ten in `MarkerTrackerTests.ten`. Do not loosen a test limit to make it pass.
+- A change to odometry needs `baekar-eval odometry` before and after, on all three paths with and without `--no-motion`, and on a real recording if you have one (`tools/kitti`).
 - `include/baekar.h`, `Sources/BaekARBindings` and `android/sdk` describe the same interface. Change them together.
 - Motion is world_from_camera in OpenCV camera axes. Convert phone sensor readings with `Mat3.backCameraFromDevice`.
 - Convert ARKit poses with `Pose.fromARKit`. ARKit's y and z point the other way.
@@ -39,6 +41,7 @@ Test in release mode; debug builds of the tracker are many times slower.
 |---|---|
 | Public API | `Sources/BaekAR/BaekARSession.swift` |
 | Detection, tracking | `Sources/BaekARVision/MarkerTracker.swift`, `MarkerDetector.swift`, `Features.swift`, `OpticalFlow.swift` |
+| Camera motion without a marker | `Sources/BaekARVision/VisualOdometry.swift`, `RelativePoseEstimator.swift`, `BundleAdjuster.swift` |
 | Motion sensors | `Sources/BaekARCore/Motion.swift`, `Sources/BaekARInteraction/HeadPointer.swift`, `android/sdk/.../MotionTracker.kt` |
 | Pose | `Sources/BaekARVision/PlanarPoseEstimator.swift` |
 | What is drawn | `Sources/BaekARRendering/Overlay.swift` (both renderers use it) |

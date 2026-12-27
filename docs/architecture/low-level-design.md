@@ -89,7 +89,27 @@ A marker lost in a frame is searched for in that same frame, so it can go straig
 6. **Detect.** Only if a marker is missing: find features in the frame once, match them against every missing marker in parallel, then align. Every second attempt doubles the image to find small markers.
 7. **Commit.** Store the new states and the pyramid for the next frame.
 
-## 4. Threads
+## 4. `VisualOdometry.update`, step by step
+
+```mermaid
+stateDiagram-v2
+    [*] --> starting
+    starting --> starting: too little sideways movement, or two explanations left
+    starting --> tracking: one movement explains three pictures
+    tracking --> tracking: at least 12 known points agree
+    tracking --> lost: fewer
+    lost --> starting: next frame, new world
+```
+
+1. **Predict.** The camera goes on as in the last frame, turned as the gyroscope says.
+2. **Follow.** Optical flow for up to 220 corners, starting where the prediction puts them. Following a corner back must lead to where it came from.
+3. **Start** (once). Find the movements that explain the corners' paths since the first picture (RANSAC, up to several candidates). Check each against a picture in between with a small bundle adjustment. Accept one only if it is clearly the best.
+4. **Locate.** Camera pose from the points whose place is known (Levenberg-Marquardt, Huber weights). Points off by more than 3 pixels are dropped.
+5. **Keyframe?** When a third of the known points are gone, or corners moved by 18 pixels in a way that turning does not explain. Then: place new points seen from two directions, adjust the last seven keyframes and their points together, drop outliers, and pick new corners in empty areas. Older keyframes that share points are held fixed; they keep the window attached to the path.
+
+`BundleAdjuster` eliminates the points first (Schur complement), so it solves for 42 unknowns instead of about a thousand. Tracks are kept in an array and random numbers have a fixed seed, so the same frames always give the same path.
+
+## 5. Threads
 
 | Thread | Work | Shared state |
 |---|---|---|
@@ -102,7 +122,7 @@ A marker lost in a frame is searched for in that same frame, so it can go straig
 
 `BaekARSession` itself has no lock. It belongs to one thread at a time, and the caller chooses which.
 
-## 5. Interfaces
+## 6. Interfaces
 
 **Swift**
 
@@ -112,9 +132,9 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
             hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult
 ```
 
-**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking and pose, not dragging.
+**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`), not dragging.
 
-## 6. Errors
+## 7. Errors
 
 | Kind | Example | Handling |
 |---|---|---|
@@ -123,7 +143,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | Bad input from outside | Damaged PNG, dataset path that leaves its folder | Thrown by the reader before the engine sees it |
 | Misuse from C | Bad stride, `process` before `start` | Return value -1 |
 
-## 7. Patterns
+## 8. Patterns
 
 | Pattern | Where | Why here |
 |---|---|---|
@@ -134,17 +154,20 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | State machine | `MarkerObservation.Mode`, `PinchGesture` | Pinch starts at 0.25 palm lengths and ends at 0.40, so it does not flicker |
 | Command list | `DrawCommand` | Two renderers draw the same thing; Linux checks what the Mac shows |
 
-## 8. Tests
+## 9. Tests
 
 - Synthetic camera with known truth: accuracy, recovery, ten markers, fast turns with blur, occlusion.
+- Synthetic room with known truth: three paths, turning on the spot, loss and restart. KITTI by hand, because its license does not allow a copy here.
 - The same engine through Swift, C and JNI.
 - CI on Linux, macOS and an Android emulator.
 - Not covered: real cameras and motion sensors, energy use, heat.
 
-## 9. Known weak points
+## 10. Known weak points
 
 - `BaekARSession` and `NativeEngine` (in the bindings) both turn outlines into poses. Dragging on Android would be the moment to share that code.
 - Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
 - `OrientationHistory` exists in Swift and in Kotlin. Both are small, but a fix must go into both.
+- Odometry cannot place new points while the camera only turns. A quick turn on the spot loses it once the known points have left the view.
+- Odometry has no real units yet, and is not connected to `BaekARSession`.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.
