@@ -16,5 +16,5 @@ open -n build/BaekAR.app --args --simulate-marker yejin.jpg --simulate-marker fi
 - If every macOS program stops with `Library not loaded` or `Symbol not found`, Homebrew's deprecated `opencv@4` does not match its own dependencies. Build OpenCV 4.14.0 as the `cpp-macos` job in `.github/workflows/build.yml` does and pass `-DOpenCV_DIR`.
 - `build/BaekAR --help` lists the options.
 - `build/baekar_eval markers` runs the same benchmark as `baekar-eval markers` in Swift.
-- Only the C++ engine has these: Core ML and ONNX models (`baekar_eval model`), TUM RGB-D and EuRoC readers, `.X` meshes, HandyAR.
+- Only the C++ engine has these: Core ML and ONNX models (`baekar_eval model`), `.X` meshes, HandyAR.
 - Architecture: [architecture/README.md](architecture/README.md). Provenance of the 2012 code: [../legacy/README.md](../legacy/README.md).

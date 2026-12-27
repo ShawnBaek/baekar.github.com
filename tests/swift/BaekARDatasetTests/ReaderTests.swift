@@ -45,4 +45,75 @@ final class ReaderTests: XCTestCase {
             XCTAssertThrowsError(try DatasetReader(directory: directory), path)
         }
     }
+
+    private func write(_ files: [String: String]) throws {
+        for (path, text) in files { try write(path, Data(text.utf8)) }
+    }
+
+    private func write(_ path: String, _ data: Data) throws {
+        let url = directory.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+    }
+
+    func testReadsTUM() throws {
+        directory.appendPathComponent("rgbd_dataset_freiburg1_test")
+        for (i, name) in ["1.0", "1.1", "2.0"].enumerated() {
+            try write("rgb/\(name).png", PNGEncoder.encodeRGB8(width: 2, height: 1, pixels: [UInt8](repeating: UInt8(i), count: 6)))
+        }
+        try write("depth/1.01.png", PNGEncoder.encodeGray16(width: 2, height: 1, pixels: [5000, 0]))
+        // Out of order, with comments, and the last image without partners.
+        try write(["rgb.txt": "# color images\n1.1 rgb/1.1.png\n1.0 rgb/1.0.png\n2.0 rgb/2.0.png\n",
+                   "depth.txt": "# depth maps\n1.01 depth/1.01.png\n",
+                   "groundtruth.txt": "# timestamp tx ty tz qx qy qz qw\n0.995 1 2 3 0 0 0 1\n1.105 4 5 6 0 0 1 0\n1.5 9 9 9 0 0 0 1\n"])
+        let reader = try DatasetReader(directory: directory)
+        var frames: [Frame] = []
+        while let f = try reader.next() { frames.append(f) }
+        XCTAssertEqual(frames.map(\.timestamp), [1.0, 1.1, 2.0])
+        XCTAssertEqual(frames.map { $0.image.pixels[0] }, [0, 1, 2])
+        XCTAssertEqual(frames.map(\.referencePose?.t), [Vec3(1, 2, 3), Vec3(4, 5, 6), nil])
+        XCTAssertEqual(try XCTUnwrap(frames[1].referencePose).rotation, [-1, 0, 0, 0, -1, 0, 0, 0, 1])
+        XCTAssertEqual(try reader.depth(at: 0)?.values, [1000, 0])
+        XCTAssertNil(try reader.depth(at: 1))
+        XCTAssertEqual(reader.intrinsics?.fx, 517.3)
+
+        try write(["rgb.txt": "1.0 ../../secret.png\n"])
+        XCTAssertThrowsError(try DatasetReader(directory: directory))
+    }
+
+    func testReadsEuRoC() throws {
+        try write("mav0/cam0/data/1000000000.png", PNGEncoder.encodeRGB8(width: 4, height: 2, pixels: [UInt8](repeating: 7, count: 24)))
+        try write([
+            "mav0/cam0/data.csv": "#timestamp [ns],filename\r\n1000000000,1000000000.png\r\n",
+            "mav0/cam0/sensor.yaml": """
+                T_BS:
+                  cols: 4
+                  rows: 4
+                  data: [0.0, -1.0, 0.0, 0.5,
+                         1.0, 0.0, 0.0, 0.0,
+                         0.0, 0.0, 1.0, 0.0,
+                         0.0, 0.0, 0.0, 1.0]
+                resolution: [4, 2]
+                intrinsics: [458.654, 457.296, 367.215, 248.375] #fu, fv, cu, cv
+                distortion_coefficients: [-0.28, 0.07, 0.0002, 0.00002]
+                """,
+            // The body is turned 180 degrees about z; the quaternion starts with w.
+            "mav0/state_groundtruth_estimate0/data.csv": "#t,p,q,v\n1004000000,1,2,3,0,0,0,1,0,0,0\n",
+            "mav0/imu0/data.csv": "#t,w,a\n1005000000,1,2,3,4,5,6\n1000000000,0,0,0,0,0,9.81\n",
+        ])
+        let reader = try DatasetReader(directory: directory)
+        let frame = try XCTUnwrap(reader.next())
+        XCTAssertEqual(frame.timestamp, 1, accuracy: 1e-9)
+        XCTAssertEqual(frame.image.width, 4)
+        XCTAssertEqual(frame.referencePose?.t, Vec3(0.5, 2, 3))  // body position plus the turned camera offset
+        XCTAssertEqual(try XCTUnwrap(frame.referencePose).rotation, [0, 1, 0, -1, 0, 0, 0, 0, 1])
+        XCTAssertEqual(reader.intrinsics?.distortion, [-0.28, 0.07, 0.0002, 0.00002, 0])
+        XCTAssertEqual(reader.imu.map(\.accel.z), [9.81, 6])
+        XCTAssertNil(try reader.next())
+    }
+
+    func testUnknownFolderSaysWhatIsExpected() throws {
+        try write(["readme.txt": "x"])
+        XCTAssertThrowsError(try DatasetReader(directory: directory)) { XCTAssertTrue("\($0)".contains("rgb.txt"), "\($0)") }
+    }
 }

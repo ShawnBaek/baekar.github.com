@@ -115,7 +115,7 @@ swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frame
 | `Sources/BaekARCore`, `BaekARVision`, `BaekARInteraction` | The engine: math, tracking and pose, pinch and drag |
 | `Sources/BaekARBindings`, `include/` | C and JNI interface |
 | `Sources/BaekARRendering`, `BaekARApp` | Drawing and the demo |
-| `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG, recordings, benchmarks |
+| `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
 | `Sources/BaekARRecorder`, `BaekARCaptureUI`, `ios/App` | iPhone recorder: colour, LiDAR depth, IMU, ARKit pose |
 | `android/` | Kotlin SDK and demo |
 | `src/`, `apps/`, `legacy/`, `CMakeLists.txt` | The earlier C++ engine and the 2012 code, kept for comparison ([build notes](docs/cpp-engine.md)) |

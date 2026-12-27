@@ -23,7 +23,7 @@ A language model on the device then reads this memory. It can answer "where did 
 |---|---|---|
 | **S1 Swift engine** | Marker tracking, planar pose, pinch and drag, datasets, evaluation. No OpenCV, no Foundation in the engine. | Done |
 | **S2 Platforms** | One demo for macOS and Linux; C, JNI and Kotlin interface; Embedded Swift library for Android | Code done. Open: a check on a real Mac, iPhone and Android phone |
-| **S3 Retire C++** | Port what only C++ has and is still needed: Core ML models, TUM RGB-D and EuRoC readers. Then remove `src/`, `apps/` and `legacy/` (2012 original: branch `snapshot/2012-original`). | After the Mac check, with the owner's approval |
+| **S3 Retire C++** | Port what only C++ has and is still needed: Core ML models. Then remove `src/`, `apps/` and `legacy/` (2012 original: branch `snapshot/2012-original`). | After the Mac check, with the owner's approval |
 | **M1 Motion** | `MotionSample` input. The phone's gyroscope predicts where markers move and bridges fast motion and short occlusion. AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing a window by looking, and for spatial sound. | Next |
 | **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | |
 | **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | |
