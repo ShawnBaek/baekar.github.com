@@ -5,8 +5,47 @@ on:
   pull_request:
 
 jobs:
-  macos:
-    runs-on: macos-14
+  # The Swift engine. Same compiler generation on both systems: Swift 6.4.
+  swift-linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          swift --version
+          BAEKAR_SWIFT_DATASET_OUT="$PWD/swift_dataset" swift test -c release -Xswiftc -enable-testing
+      - name: Ten-marker benchmark
+        run: |
+          swift build -c release --product baekar-eval
+          markers=""
+          for m in yejin fish cola grafi suji hyojoo iu1 mina1 minjung1 minjung4; do
+            markers="$markers --marker assets/image/$m.jpg"
+          done
+          "$(swift build -c release --show-bin-path)/baekar-eval" markers $markers --frames 300 --out report
+          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swift-dataset
+          path: swift_dataset
+
+  swift-apple:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test on macOS
+        run: |
+          swift --version
+          swift test -c release -Xswiftc -enable-testing
+      - name: Build the capture app for iOS devices (unsigned)
+        run: |
+          xcodebuild -project ios/App/BaekARCapture.xcodeproj -scheme BaekARCapture \
+            -destination 'generic/platform=iOS' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build
+
+  # The C++ engine, kept as the reference until the Swift app replaces it.
+  cpp-macos:
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -18,24 +57,10 @@ jobs:
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Swift dataset writer, read back by the C++ engine
-        run: |
-          (cd ios && BAEKAR_SWIFT_DATASET_OUT="$RUNNER_TEMP/swift_dataset" swift test)
-          ./build/baekar_eval dataset "$RUNNER_TEMP/swift_dataset" --out "$RUNNER_TEMP/swift_report" | tee swift_dataset.txt
-          grep -q "5 frames, 5 with depth, 4 with pose, 50 IMU samples" swift_dataset.txt
 
-  ios:
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the capture app for iOS devices (unsigned)
-        run: |
-          xcodebuild -project ios/App/BaekARCapture.xcodeproj -scheme BaekARCapture \
-            -destination 'generic/platform=iOS' -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
-
-  linux:
+  cpp-linux:
     runs-on: ubuntu-24.04
+    needs: swift-linux
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -49,9 +74,11 @@ jobs:
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Swift dataset writer on Linux, read back by the C++ engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: swift-dataset
+          path: swift_dataset
+      - name: Dataset written by Swift, read back by the C++ engine
         run: |
-          swift --version
-          (cd ios && BAEKAR_SWIFT_DATASET_OUT="$RUNNER_TEMP/swift_dataset" swift test)
-          ./build/baekar_eval dataset "$RUNNER_TEMP/swift_dataset" --out "$RUNNER_TEMP/swift_report" | tee swift_dataset.txt
+          ./build/baekar_eval dataset swift_dataset --out swift_report | tee swift_dataset.txt
           grep -q "5 frames, 5 with depth, 4 with pose, 50 IMU samples" swift_dataset.txt

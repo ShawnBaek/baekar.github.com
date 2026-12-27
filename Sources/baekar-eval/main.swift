@@ -1,0 +1,131 @@
+// baekar-eval: headless evaluation of the Swift engine.
+
+import BaekARCore
+import BaekARDataset
+import BaekAREvaluation
+import BaekARImageIO
+import BaekARVision
+import Foundation
+
+let usage = """
+Usage:
+  baekar-eval markers --marker IMAGE [--marker IMAGE ...] [--frames N] [--noise SIGMA] --out DIR
+  baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
+  baekar-eval dataset DIR [--marker IMAGE ...]
+
+"""
+
+struct UsageError: Error, CustomStringConvertible { var description: String }
+
+/// Splits arguments into options with values, flags and the rest.
+struct Arguments {
+    var values: [String: [String]] = [:]
+    var flags: Set<String> = []
+    var rest: [String] = []
+
+    init(_ arguments: [String], options: Set<String>, flags known: Set<String> = []) throws {
+        var i = arguments.startIndex
+        while i < arguments.endIndex {
+            let a = arguments[i]
+            if known.contains(a) {
+                flags.insert(a)
+            } else if options.contains(a) {
+                i += 1
+                guard i < arguments.endIndex else { throw UsageError(description: "\(a) needs a value") }
+                values[a, default: []].append(arguments[i])
+            } else if a.hasPrefix("--") {
+                throw UsageError(description: "unknown option \(a)")
+            } else {
+                rest.append(a)
+            }
+            i += 1
+        }
+    }
+
+    func one(_ name: String) throws -> String {
+        guard let v = values[name]?.last else { throw UsageError(description: "\(name) is required") }
+        return v
+    }
+
+    func number<T: LosslessStringConvertible & Comparable>(_ name: String, _ fallback: T, atLeast low: T) throws -> T {
+        guard let text = values[name]?.last else { return fallback }
+        guard let v = T(text), v >= low else { throw UsageError(description: "\(name) \(text): expected a number of at least \(low)") }
+        return v
+    }
+}
+
+func loadMarkers(_ paths: [String]) throws -> [(name: String, image: RGBImage)] {
+    try paths.map { path in
+        do {
+            return (URL(fileURLWithPath: path).lastPathComponent, try ImageFile.load(path))
+        } catch let error as ImageDecodingError {
+            throw UsageError(description: "\(path): \(error)")
+        }
+    }
+}
+
+func runMarkers(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--marker", "--frames", "--noise", "--out"])
+    let markers = try loadMarkers(a.values["--marker"] ?? [])
+    guard !markers.isEmpty else { throw UsageError(description: "--marker is required") }
+    let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
+    let source = SyntheticSource(markers: markers.map(\.image), noise: try a.number("--noise", 0.0, atLeast: 0))
+    let tracker = try MarkerTracker(markers: markers.map { .init(name: $0.name, image: $0.image.gray) })
+    let result = try MarkerBenchmark.run(source: source, tracker: tracker,
+                                         markers: markers.map { ($0.name, $0.image.width, $0.image.height) },
+                                         options: .init(frames: try a.number("--frames", 300, atLeast: 1)))
+    try Report.write(result, title: "\(markers.count)-marker benchmark", to: out)
+    let path = TrajectoryComparison(estimate: result.estimate, reference: result.reference, withScale: true)
+    try Report.write(path, reference: result.reference, withScale: true, title: "Camera path from \(markers[0].name)",
+                     to: out.appendingPathComponent("trajectory", isDirectory: true))
+    print("found \(String(format: "%.1f", 100 * result.foundRate)) %")
+    print("outline error: \(result.cornerError.description(unit: "px"))")
+    print("time per frame: \(ErrorStats(result.latency).description(unit: "ms"))")
+    print("camera path ATE: \(path.ate.description(unit: "m"))")
+    print("report: \(out.path)/report.md")
+}
+
+func runTrajectory(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--estimate", "--reference", "--max-diff", "--delta", "--out"], flags: ["--sim3"])
+    let reference = try TUMTrajectory.read(try a.one("--reference"))
+    let c = TrajectoryComparison(estimate: try TUMTrajectory.read(try a.one("--estimate")), reference: reference,
+                                 withScale: a.flags.contains("--sim3"),
+                                 maxTimeDifference: try a.number("--max-diff", 0.02, atLeast: 0),
+                                 step: try a.number("--delta", 1, atLeast: 1))
+    guard c.matchedPoses >= 3 else { throw UsageError(description: "only \(c.matchedPoses) poses match in time") }
+    let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
+    try Report.write(c, reference: reference, withScale: a.flags.contains("--sim3"), title: "Trajectory comparison", to: out)
+    print("ATE: \(c.ate.description(unit: "m"))")
+    print("RPE: \(c.rpeTranslation.description(unit: "m")); \(c.rpeRotation.description(unit: "deg"))")
+}
+
+func runDataset(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--marker"])
+    guard let directory = a.rest.first else { throw UsageError(description: "dataset folder is required") }
+    let reader = try DatasetReader(directory: URL(fileURLWithPath: directory, isDirectory: true))
+    let markers = try loadMarkers(a.values["--marker"] ?? [])
+    let tracker = markers.isEmpty ? nil : try MarkerTracker(markers: markers.map { .init(name: $0.name, image: $0.image.gray) })
+    var frames = 0, depth = 0, poses = 0, found = 0
+    while let frame = try reader.next() {
+        frames += 1
+        if try reader.depth(at: frames - 1) != nil { depth += 1 }
+        if frame.referencePose != nil { poses += 1 }
+        if let tracker, tracker.process(frame).contains(where: \.found) { found += 1 }
+    }
+    print("\(frames) frames, \(depth) with depth, \(poses) with pose, \(reader.imu.count) IMU samples")
+    if tracker != nil { print("marker found in \(found) of \(frames) frames") }
+}
+
+do {
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    switch arguments.first {
+    case "markers": try runMarkers(Array(arguments.dropFirst()))
+    case "trajectory": try runTrajectory(Array(arguments.dropFirst()))
+    case "dataset": try runDataset(Array(arguments.dropFirst()))
+    case "--help", "-h": print(usage, terminator: "")
+    default: throw UsageError(description: arguments.first.map { "unknown command \($0)" } ?? "no command")
+    }
+} catch {
+    FileHandle.standardError.write(Data("baekar-eval: \(error)\n\(error is UsageError ? usage : "")".utf8))
+    exit(error is UsageError ? 2 : 1)
+}

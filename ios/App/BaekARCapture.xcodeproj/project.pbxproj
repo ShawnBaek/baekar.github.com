@@ -97,7 +97,7 @@
 			);
 			mainGroup = B0A000000000000000000030;
 			packageReferences = (
-				B0A000000000000000000040 /* XCLocalSwiftPackageReference ".." */,
+				B0A000000000000000000040 /* XCLocalSwiftPackageReference "../.." */,
 			);
 			productRefGroup = B0A000000000000000000032 /* Products */;
 			projectDirPath = "";
@@ -229,16 +229,16 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		B0A000000000000000000040 /* XCLocalSwiftPackageReference ".." */ = {
+		B0A000000000000000000040 /* XCLocalSwiftPackageReference "../.." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ..;
+			relativePath = ../..;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		B0A000000000000000000041 /* BaekARCaptureUI */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = B0A000000000000000000040 /* XCLocalSwiftPackageReference ".." */;
+			package = B0A000000000000000000040 /* XCLocalSwiftPackageReference "../.." */;
 			productName = BaekARCaptureUI;
 		};
 /* End XCSwiftPackageProductDependency section */

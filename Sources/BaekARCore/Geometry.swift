@@ -5,7 +5,7 @@
 import Foundation
 
 /// world_from_camera rigid transform. `rotation` is row-major 3x3.
-public struct Pose: Equatable {
+public struct Pose: Equatable, Sendable {
     public var rotation: [Double]
     public var translation: [Double]
 
@@ -56,7 +56,7 @@ public struct Pose: Equatable {
 }
 
 /// Pinhole intrinsics of the stored images, OpenCV distortion (k1 k2 p1 p2 k3).
-public struct Intrinsics: Equatable {
+public struct Intrinsics: Equatable, Sendable {
     public var fx, fy, cx, cy: Double
     public var width, height: Int
     public var distortion: [Double]

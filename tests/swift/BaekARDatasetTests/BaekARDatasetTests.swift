@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import BaekARDataset
+@testable import BaekARImageIO
 
 final class GeometryTests: XCTestCase {
     func testIdentityQuaternion() {

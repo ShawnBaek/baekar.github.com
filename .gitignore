@@ -38,3 +38,7 @@ xcuserdata/
 # Environment
 .env*
 /data/
+
+# Swift package
+.build/
+.swiftpm/
