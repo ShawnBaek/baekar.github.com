@@ -210,6 +210,10 @@ add_library(baekar_legacy STATIC
     ${HANDYAR_SOURCES}
 )
 baekar_use_legacy_cpp(baekar_legacy)
+if(NOT MSVC)
+    # The 2012 code uses `register`; newer OpenCV packages compile it as C++17.
+    target_compile_options(baekar_legacy PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>)
+endif()
 
 target_include_directories(baekar_legacy PUBLIC
     ${CMAKE_SOURCE_DIR}/legacy/bridge

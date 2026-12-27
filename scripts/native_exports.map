@@ -1,1 +1,1 @@
-{ global: baekar_*; Java_*; JNI_OnLoad; local: *; };
+{ global: baekar_*; Java_com_baekar_*; local: *; };

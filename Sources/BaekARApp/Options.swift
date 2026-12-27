@@ -27,7 +27,7 @@ struct Options {
       --screenshot PNG     save the last frame as drawn
       --help               show this text
 
-    Without --marker the marker is assets/image/yejin.jpg.
+    Without --marker the marker is assets/marker/baekar.png.
 
     """
 
@@ -87,6 +87,6 @@ struct Options {
 
     /// Next to the app bundle's executable, else in the checkout.
     private static var defaultMarker: String {
-        Bundle.main.path(forResource: "yejin", ofType: "jpg") ?? "assets/image/yejin.jpg"
+        Bundle.main.path(forResource: "baekar", ofType: "png") ?? "assets/marker/baekar.png"
     }
 }

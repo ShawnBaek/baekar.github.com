@@ -28,7 +28,7 @@ import com.baekar.engine.CameraIntrinsics
 import com.baekar.engine.Marker
 import com.baekar.engine.TrackedMarker
 
-/** Shows the back camera with the outline and axes of the marker (assets/marker.jpg). */
+/** Shows the back camera with the outline and axes of the marker (assets/marker.png). */
 class MainActivity : Activity() {
     private lateinit var view: FrameView
     private var thread: HandlerThread? = null
@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         val characteristics = manager.getCameraCharacteristics(id)
         view.rotation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val camera = intrinsics(characteristics)
-        val image = assets.open("marker.jpg").use { BitmapFactory.decodeStream(it) }
+        val image = assets.open("marker.png").use { BitmapFactory.decodeStream(it) }
 
         val thread = HandlerThread("camera").also { it.start() }
         this.thread = thread

@@ -20,7 +20,7 @@ final class Pipeline {
             do {
                 image = try ImageFile.load(path)
             } catch {
-                throw UsageError(description: "--marker \(path): \(error)")
+                throw UsageError(description: "--marker \(path): " + ((error as? ImageDecodingError).map { "\($0)" } ?? error.localizedDescription))
             }
             images.append(image)
             markers.append(.init(name: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, image: image.gray))
