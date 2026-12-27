@@ -49,7 +49,7 @@ if let poster = result["poster"] {
 - Images are 8-bit grey, row by row. `ImageFile.load(path).gray` (product `BaekARImageIO`) reads JPEG and PNG.
 - Pass `camera:` for exact distances. Without it, a typical camera is assumed.
 - Pass `hand:` (21 joints from any hand detector) or `press:` (mouse or touch) to let people drag `session.scene` content.
-- For live video, `LatestWorker` runs a session in the background and skips frames it cannot keep up with.
+- For live video, `LatestFrameWorker` runs a session in the background and skips frames it cannot keep up with.
 
 ## Use it in Kotlin
 
@@ -118,6 +118,8 @@ swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frame
 | `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
 | `Sources/BaekARRecorder`, `BaekARCaptureUI`, `ios/App` | iPhone recorder: colour, LiDAR depth, IMU, ARKit pose |
 | `android/` | Kotlin SDK and demo |
+
+How it works: [high-level design](docs/architecture/high-level-design.md) and [low-level design](docs/architecture/low-level-design.md).
 
 Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the commands and rules.
 

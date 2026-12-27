@@ -6,7 +6,7 @@ import CoreVideo
 import XCTest
 
 /// Apple Vision on the thesis photo of an open, upright right hand.
-final class HandDetectorTests: XCTestCase {
+final class VisionHandDetectorTests: XCTestCase {
     private func buffer(_ image: RGBImage) throws -> CVPixelBuffer {
         var created: CVPixelBuffer?
         CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, nil, &created)
@@ -32,7 +32,7 @@ final class HandDetectorTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let photo = try ImageFile.load(root.appendingPathComponent("assets/image/hand.JPG").path)
         let width = Double(photo.width), height = Double(photo.height)
-        let hand = try XCTUnwrap(HandDetector().detect(buffer(photo), width: photo.width, height: photo.height))
+        let hand = try XCTUnwrap(VisionHandDetector().detect(buffer(photo), width: photo.width, height: photo.height))
         XCTAssertGreaterThanOrEqual(hand.joints.values.count { $0.confidence >= 0.3 }, 18)
         func at(_ joint: HandJoint) throws -> Point2 { try XCTUnwrap(hand.joints[joint]).position }
         for (tip, base) in [(HandJoint.indexTip, HandJoint.indexMCP), (.middleTip, .middleMCP), (.ringTip, .ringMCP), (.littleTip, .littleMCP)] {
@@ -48,7 +48,7 @@ final class HandDetectorTests: XCTestCase {
 
     func testFindsNoHandInABlankFrame() throws {
         let blank = RGBImage(width: 640, height: 480, pixels: [UInt8](repeating: 40, count: 640 * 480 * 3))
-        XCTAssertNil(HandDetector().detect(try buffer(blank), width: 640, height: 480))
+        XCTAssertNil(VisionHandDetector().detect(try buffer(blank), width: 640, height: 480))
     }
 }
 #endif

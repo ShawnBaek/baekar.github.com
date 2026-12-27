@@ -3,7 +3,7 @@ import BaekAR
 import Vision
 
 /// Apple's on-device hand pose model.
-struct HandDetector {
+struct VisionHandDetector {
     private static let joints: [(HandJoint, VNHumanHandPoseObservation.JointName)] = [
         (.wrist, .wrist),
         (.thumbCMC, .thumbCMC), (.thumbMP, .thumbMP), (.thumbIP, .thumbIP), (.thumbTip, .thumbTip),

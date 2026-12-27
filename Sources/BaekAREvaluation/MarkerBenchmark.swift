@@ -54,7 +54,7 @@ public struct MarkerBenchmark: Sendable {
 
             var pose: Pose?
             if let first = observations.first, first.found, let k = frame.intrinsics {
-                pose = PlanarPose.solve(target: target, image: first.corners.points, intrinsics: k, previous: lastPose)?.pose
+                pose = PlanarPoseEstimator.solve(target: target, image: first.corners.points, intrinsics: k, previous: lastPose)?.pose
             }
             lastPose = pose
             guard index >= options.warmupFrames else { continue }

@@ -33,7 +33,7 @@ final class GeometryFitTests: XCTestCase {
         for v in [Vec3(0, 0, 0), Vec3(0.5, 0, 0), Vec3(-0.3, 0.6, 0.2), Vec3(0.1, -0.7, 2.5), Vec3(0.05, 0.02, 0)] {
             let pose = Pose(Mat3(rotationVector: v), Vec3(0.3, -0.2, 3))
             let image = target.map { k.project(pose.apply(Vec3($0.x, $0.y, 0))) }
-            let s = try XCTUnwrap(PlanarPose.solve(target: target, image: image, intrinsics: k))
+            let s = try XCTUnwrap(PlanarPoseEstimator.solve(target: target, image: image, intrinsics: k))
             XCTAssertLessThan(s.rmsError, 1e-3)
             XCTAssertLessThan((s.pose.t - pose.t).length, 1e-3, "\(v)")
             XCTAssertLessThan((s.pose.r.transpose * pose.r).rotationAngleDegrees, 0.1, "\(v)")
@@ -49,7 +49,7 @@ final class GeometryFitTests: XCTestCase {
         var random = SplitMix64(seed: 2), previous: Pose? = pose
         for _ in 0..<200 {
             let image = target.map { k.project(pose.apply(Vec3($0.x, $0.y, 0))) + Point2(random.gaussian(), random.gaussian()) * 0.1 }
-            previous = try XCTUnwrap(PlanarPose.solve(target: target, image: image, intrinsics: k, previous: previous)).pose
+            previous = try XCTUnwrap(PlanarPoseEstimator.solve(target: target, image: image, intrinsics: k, previous: previous)).pose
             XCTAssertLessThan((previous!.r.transpose * pose.r).rotationAngleDegrees, 15)
         }
     }

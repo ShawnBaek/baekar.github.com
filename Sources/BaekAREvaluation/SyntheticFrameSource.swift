@@ -4,7 +4,7 @@ import Foundation
 /// A virtual 640x480 camera looking at moving marker images. It knows where
 /// every marker is, so trackers can be scored without a camera. The motion is
 /// the same as in the C++ engine's synthetic source.
-public final class SyntheticSource: FrameSource {
+public final class SyntheticFrameSource: FrameSource {
     public let name: String
     public let intrinsics: Intrinsics
     private let markers: [RGBImage]

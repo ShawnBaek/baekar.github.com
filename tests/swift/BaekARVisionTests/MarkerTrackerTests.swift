@@ -19,7 +19,7 @@ final class MarkerTrackerTests: XCTestCase {
 
     private func benchmark(_ names: [String], frames: Int, noise: Double = 0) throws -> MarkerBenchmark {
         let m = try load(names)
-        return try MarkerBenchmark.run(source: SyntheticSource(markers: m.map(\.image), noise: noise), tracker: tracker(m),
+        return try MarkerBenchmark.run(source: SyntheticFrameSource(markers: m.map(\.image), noise: noise), tracker: tracker(m),
                                        markers: m.map { ($0.name, $0.image.width, $0.image.height) },
                                        options: .init(frames: frames, warmupFrames: 20))
     }
@@ -42,7 +42,7 @@ final class MarkerTrackerTests: XCTestCase {
 
     func testOcclusionAndRecovery() throws {
         let m = try load(["yejin", "cola", "grafi"])
-        let source = SyntheticSource(markers: m.map(\.image)), t = try tracker(m)
+        let source = SyntheticFrameSource(markers: m.map(\.image)), t = try tracker(m)
         for _ in 0..<15 { _ = t.process(source.next()!) }
         XCTAssertTrue(t.process(source.next()!).allSatisfy(\.found))
         let dark = GrayImage(width: 640, height: 480, fill: 24)
@@ -55,7 +55,7 @@ final class MarkerTrackerTests: XCTestCase {
     /// The scene without the marker, and other pictures, must not be taken for it.
     func testNoFalseDetections() throws {
         let t = try tracker(load(["yejin"]))
-        let other = SyntheticSource(markers: try load(["cola", "grafi", "mina1", "minjung1"]).map(\.image), noise: 4)
+        let other = SyntheticFrameSource(markers: try load(["cola", "grafi", "mina1", "minjung1"]).map(\.image), noise: 4)
         for _ in 0..<40 { XCTAssertFalse(t.process(other.next()!)[0].found) }
         var random = SplitMix64(seed: 9)
         for i in 0..<5 {
@@ -67,7 +67,7 @@ final class MarkerTrackerTests: XCTestCase {
     /// Exposure changes between and within frames must not break tracking.
     func testBrightnessChange() throws {
         let m = try load(["yejin"])
-        let source = SyntheticSource(markers: m.map(\.image)), t = try tracker(m)
+        let source = SyntheticFrameSource(markers: m.map(\.image)), t = try tracker(m)
         var found = 0
         for i in 0..<40 {
             let frame = source.next()!, gain = 0.75 + 0.25 * sin(Double(i) * 0.4)
@@ -91,8 +91,8 @@ final class MarkerTrackerTests: XCTestCase {
     /// Live video: skipped frames are fine, mixed results are not.
     func testBackgroundTracker() throws {
         let m = try load(["yejin", "cola"])
-        let source = SyntheticSource(markers: m.map(\.image)), live = try tracker(m)
-        let background = LatestWorker<Frame, [MarkerObservation]> { live.process($0) }
+        let source = SyntheticFrameSource(markers: m.map(\.image)), live = try tracker(m)
+        let background = LatestFrameWorker<Frame, [MarkerObservation]> { live.process($0) }
         for _ in 0..<60 {
             background.submit(source.next()!)
             let latest = background.latest ?? []

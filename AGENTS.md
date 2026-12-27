@@ -29,14 +29,15 @@ Test in release mode; debug builds of the tracker are many times slower.
 - `include/baekar.h`, `Sources/BaekARBindings` and `android/sdk` describe the same interface. Change them together.
 - Convert ARKit poses with `Pose.fromARKit`. ARKit's y and z point the other way.
 - Keep Korean comments.
+- Name a type after its one job, in standard terms (detector, tracker, estimator, renderer). When a component or its job changes, update `docs/architecture/`.
 
 ## Where to change what
 
 | Task | Start in |
 |---|---|
 | Public API | `Sources/BaekAR/BaekARSession.swift` |
-| Detection, tracking | `Sources/BaekARVision/MarkerTracker.swift`, `MarkerMatcher.swift`, `Features.swift`, `OpticalFlow.swift` |
-| Pose | `Sources/BaekARVision/PlanarPose.swift` |
+| Detection, tracking | `Sources/BaekARVision/MarkerTracker.swift`, `MarkerDetector.swift`, `Features.swift`, `OpticalFlow.swift` |
+| Pose | `Sources/BaekARVision/PlanarPoseEstimator.swift` |
 | What is drawn | `Sources/BaekARRendering/Overlay.swift` (both renderers use it) |
 | Mac window, camera, hand, window capture | `Sources/BaekARApp/macOS` |
 | Android | `Sources/BaekARBindings/JNI.swift`, `android/` |

@@ -12,7 +12,7 @@ struct CapturedFrame: @unchecked Sendable {
 
 /// Any camera macOS offers, an iPhone (Continuity Camera) included.
 /// Unchecked: `capture` is configured on `queue` only.
-final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let capture = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
     private let queue = DispatchQueue(label: "baekar.camera", qos: .userInteractive)

@@ -77,7 +77,7 @@ public struct PlaneScene: Sendable {
 
 /// Turns a pointer that is held or not (mouse button, pinch) into press, drag
 /// and release. Without a pose nothing moves.
-public struct PointerInteraction: Sendable {
+public struct DragController: Sendable {
     private var held = false
     public init() {}
 

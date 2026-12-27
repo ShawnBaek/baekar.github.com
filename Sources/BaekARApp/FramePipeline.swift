@@ -8,7 +8,7 @@ import Foundation
 let contentID = 1
 
 /// Input, session and recording: everything the window and the headless run share.
-final class Pipeline {
+final class FramePipeline {
     private let session: BaekARSession
     private let recorder: DatasetWriter?
     let markerImages: [RGBImage]
@@ -39,7 +39,7 @@ final class Pipeline {
         session.scene.add(ContentPlane(id: contentID, center: Vec3(0, 0, -0.1), width: height * aspect, height: height))
     }
 
-    func process(_ frame: Frame, hand: HandLandmarks? = nil, press: Point2? = nil) throws -> SessionResult {
+    func process(_ frame: Frame, hand: HandLandmarks? = nil, press: Point2? = nil) throws -> FrameResult {
         let gray = frame.image.gray
         if let recorder {
             let png = PNGEncoder.encodeRGB8(width: gray.width, height: gray.height, pixels: frame.image.pixels)
@@ -56,7 +56,7 @@ final class Pipeline {
     func offlineSource(_ input: Options.Input) throws -> (any FrameSource)? {
         switch input {
         case .camera: nil
-        case .simulation: SyntheticSource(markers: markerImages)
+        case .simulation: SyntheticFrameSource(markers: markerImages)
         case .replay(let path): try DatasetReader(directory: URL(fileURLWithPath: path, isDirectory: true))
         }
     }
@@ -68,7 +68,7 @@ func writePNG(_ image: RGBImage, to path: String) throws {
 
 /// Runs without a window and prints one line per second of input.
 func runHeadless(_ options: Options) throws {
-    let pipeline = try Pipeline(options)
+    let pipeline = try FramePipeline(options)
     var contents: [Int: RGBImage] = [:]
     if let path = options.content {
         let image = try ImageFile.load(path)
@@ -78,7 +78,7 @@ func runHeadless(_ options: Options) throws {
     guard let source = try pipeline.offlineSource(options.input) else { return }
     // A simulation has no end of its own.
     let limit = options.frames ?? (options.input == .simulation ? 300 : Int.max)
-    var frames = 0, withMarker = 0, last: (frame: Frame, result: SessionResult)?
+    var frames = 0, withMarker = 0, last: (frame: Frame, result: FrameResult)?
     while frames < limit, let frame = try source.next() {
         let result = try pipeline.process(frame)
         frames += 1

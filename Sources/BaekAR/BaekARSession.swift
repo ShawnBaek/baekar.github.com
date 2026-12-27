@@ -24,7 +24,7 @@ public struct TrackedMarker: Equatable, Sendable {
 }
 
 /// Everything known about one frame. All parts belong to the same frame.
-public struct SessionResult: Sendable {
+public struct FrameResult: Sendable {
     public var frameSequence: UInt64
     public var camera: Intrinsics
     /// Found markers, in the order they were given to the session.
@@ -41,7 +41,7 @@ public struct SessionResult: Sendable {
 
 /// Tracks markers and lets the user pick and drag content on the first one.
 /// Everything runs on the device. Use a session from one thread at a time;
-/// `LatestWorker` runs one in the background for live video.
+/// `LatestFrameWorker` runs one in the background for live video.
 public final class BaekARSession {
     public typealias Marker = MarkerTracker.Marker
 
@@ -52,7 +52,7 @@ public final class BaekARSession {
     private let tracker: MarkerTracker
     private var poses: [Pose?]
     private var pinch = PinchGesture()
-    private var interaction = PointerInteraction()
+    private var interaction = DragController()
     private var sequence: UInt64 = 0
 
     /// Throws when a marker image cannot be tracked; the error says why and
@@ -69,13 +69,13 @@ public final class BaekARSession {
     ///   - hand: joints from a hand detector, in pixels of `gray`. A pinch drags.
     ///   - press: position of a mouse button or finger that is held down.
     public func update(_ gray: GrayImage, camera: Intrinsics? = nil, hand: HandLandmarks? = nil,
-                       press: Point2? = nil) -> SessionResult {
+                       press: Point2? = nil) -> FrameResult {
         sequence += 1
         let camera = camera ?? .typical(width: gray.width, height: gray.height)
         var found: [TrackedMarker] = []
         for (i, o) in tracker.process(gray: gray, sequence: sequence).enumerated() {
             let image = markers[i].image
-            poses[i] = o.found ? PlanarPose.marker(width: image.width, height: image.height, corners: o.corners,
+            poses[i] = o.found ? PlanarPoseEstimator.marker(width: image.width, height: image.height, corners: o.corners,
                                                    intrinsics: camera, previous: poses[i]) : nil
             guard let pose = poses[i] else { continue }
             found.append(TrackedMarker(index: i, name: o.name, corners: o.corners, pose: pose,
@@ -90,7 +90,7 @@ public final class BaekARSession {
         }
         let isPressed = press != nil || pinching
         interaction.update(scene: &scene, isDown: isPressed, ray: ray, cameraFromMarker: poses[0])
-        return SessionResult(frameSequence: sequence, camera: camera, markers: found, hand: hand, pointer: pointer,
+        return FrameResult(frameSequence: sequence, camera: camera, markers: found, hand: hand, pointer: pointer,
                              isPressed: isPressed, scene: scene)
     }
 }

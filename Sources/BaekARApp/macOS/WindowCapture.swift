@@ -4,7 +4,7 @@ import ScreenCaptureKit
 import Synchronization
 
 /// The live pixels of another app's window: the thesis's window-as-3D.
-final class WindowStream: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
+final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
     /// The newest image and how many came before it.
     private let newest = Mutex<(image: RGBImage?, version: Int)>((nil, 0))
     private let queue = DispatchQueue(label: "baekar.window")

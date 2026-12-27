@@ -15,7 +15,7 @@ final class SessionTests: XCTestCase {
     func testPosesMatchOutlines() throws {
         let images = try [marker("cola"), marker("grafi")]
         let session = try BaekARSession(markers: [.init(name: "cola", image: images[0].gray), .init(name: "grafi", image: images[1].gray)])
-        let source = SyntheticSource(markers: images)
+        let source = SyntheticFrameSource(markers: images)
         var checked = 0
         for _ in 0..<30 {
             let frame = source.next()!
@@ -37,7 +37,7 @@ final class SessionTests: XCTestCase {
         let image = try marker("yejin")
         let session = try BaekARSession(markers: [.init(name: "yejin", image: image.gray)])
         session.scene.add(ContentPlane(id: 4, center: Vec3(0, 0, 0), width: 0.4, height: 0.4))
-        let source = SyntheticSource(markers: [image])
+        let source = SyntheticFrameSource(markers: [image])
         var frame = source.next()!, result = session.update(frame.image.gray, camera: frame.intrinsics)
         for _ in 0..<5 where result.markers.isEmpty {
             frame = source.next()!

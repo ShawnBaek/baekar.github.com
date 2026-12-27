@@ -23,7 +23,7 @@ public enum DrawCommand: Sendable {
     case image(content: Int, corners: Quad, depths: [Double])
 }
 
-extension SessionResult {
+extension FrameResult {
     /// Marker outlines, axes, content planes and the hand.
     public func drawCommands() -> [DrawCommand] {
         var out: [DrawCommand] = []

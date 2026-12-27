@@ -40,7 +40,7 @@ final class InteractionTests: XCTestCase {
     }
 
     func testDraggedPlaneStaysUnderThePointer() {
-        var scene = PlaneScene(), pointer = PointerInteraction()
+        var scene = PlaneScene(), pointer = DragController()
         scene.add(ContentPlane(id: 7, center: Vec3(0, 0, 0), width: 1, height: 1))
         let start = Vec3(0.3, -0.2, 0), end = Vec3(1.3, 0.4, 0)
         pointer.update(scene: &scene, isDown: true, ray: ray(to: start), cameraFromMarker: pose)
@@ -58,7 +58,7 @@ final class InteractionTests: XCTestCase {
     }
 
     func testLosingThePoseDoesNotMoveContent() {
-        var scene = PlaneScene(), pointer = PointerInteraction()
+        var scene = PlaneScene(), pointer = DragController()
         scene.add(ContentPlane(id: 1, center: .zero, width: 1, height: 1))
         pointer.update(scene: &scene, isDown: true, ray: ray(to: .zero), cameraFromMarker: pose)
         pointer.update(scene: &scene, isDown: true, ray: ray(to: Vec3(1, 1, 0)), cameraFromMarker: nil)

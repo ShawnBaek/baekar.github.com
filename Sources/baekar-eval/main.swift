@@ -69,7 +69,7 @@ func runMarkers(_ arguments: [String]) throws {
     let markers = try loadMarkers(a.values["--marker"] ?? [])
     guard !markers.isEmpty else { throw UsageError(description: "--marker is required") }
     let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
-    let source = SyntheticSource(markers: markers.map(\.image), noise: try a.number("--noise", 0.0, atLeast: 0))
+    let source = SyntheticFrameSource(markers: markers.map(\.image), noise: try a.number("--noise", 0.0, atLeast: 0))
     let tracker = try MarkerTracker(markers: markers.map { .init(name: $0.name, image: $0.image.gray) })
     let result = try MarkerBenchmark.run(source: source, tracker: tracker,
                                          markers: markers.map { ($0.name, $0.image.width, $0.image.height) },

@@ -7,7 +7,7 @@ import BaekARCore
 /// lean toward or away from the camera). Both are refined, and the one that
 /// fits better wins; when they fit about equally well, the one closer to
 /// `previous` wins, so the pose does not flip from frame to frame.
-public enum PlanarPose {
+public enum PlanarPoseEstimator {
     public struct Solution: Sendable {
         /// camera_from_target.
         public var pose: Pose

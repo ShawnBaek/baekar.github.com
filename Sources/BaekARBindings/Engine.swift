@@ -44,7 +44,7 @@ final class NativeEngine {
             let values = out + i * valuesPerMarker
             for k in 0..<valuesPerMarker { values[k] = 0 }
             let image = markers[i].image
-            poses[i] = o.found ? PlanarPose.marker(width: image.width, height: image.height, corners: o.corners,
+            poses[i] = o.found ? PlanarPoseEstimator.marker(width: image.width, height: image.height, corners: o.corners,
                                                    intrinsics: camera, previous: poses[i]) : nil
             guard let pose = poses[i] else { continue }
             found += 1

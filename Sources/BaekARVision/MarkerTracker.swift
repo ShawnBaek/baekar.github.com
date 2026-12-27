@@ -37,41 +37,41 @@ public final class MarkerTracker: MarkerTracking {
         public var minimumInliers = 10
         /// While a marker is lost, frames between detection attempts.
         public var recoveryInterval = 3
-        public var detector = FeatureDetector()
+        public var featureDetector = FeatureDetector()
         public init() {}
     }
 
     public let name = "Swift marker tracker (features + optical flow + marker alignment)"
     public let settings: Settings
-    private var targets: [MarkerTarget] = []
-    private var states: [MarkerState?]
+    private var references: [ReferenceMarker] = []
+    private var states: [TrackState?]
     private var previous: ImagePyramid?
     private var framesUntilDetection = 0
     private var attempts = -1
     private let flow = OpticalFlow()
-    private let matcher: MarkerMatcher
+    private let markerDetector: MarkerDetector
 
     public init(markers: [Marker], settings: Settings = Settings()) throws(MarkerTrackerError) {
         guard !markers.isEmpty else { throw MarkerTrackerError.noMarkers }
         self.settings = settings
-        matcher = MarkerMatcher(minimumMatches: settings.minimumMatches, minimumInliers: settings.minimumInliers)
-        states = [MarkerState?](repeating: nil, count: markers.count)
+        markerDetector = MarkerDetector(minimumMatches: settings.minimumMatches, minimumInliers: settings.minimumInliers)
+        states = [TrackState?](repeating: nil, count: markers.count)
         // A marker is usually seen much smaller than its image, so the image is
         // described down to the smallest size that still holds a feature.
-        var detector = settings.detector
+        var detector = settings.featureDetector
         detector.levels = 16
         for marker in markers {
             let features = detector.detect(in: marker.image)
             let corners = FeatureDetector.fastCorners(marker.image, threshold: 8, border: 8)
             let points = FeatureDetector.spread(corners, quota: 120, width: marker.image.width, height: marker.image.height)
             guard features.count >= 40, points.count >= 16 else { throw MarkerTrackerError.tooFewFeatures(marker.name) }
-            targets.append(MarkerTarget(name: marker.name, outline: Quad(imageWidth: marker.image.width, height: marker.image.height),
+            references.append(ReferenceMarker(name: marker.name, outline: Quad(imageWidth: marker.image.width, height: marker.image.height),
                                   features: features, pyramid: ImagePyramid(marker.image, levels: 5),
                                   points: points.map { Point2(Double($0.x), Double($0.y)) }))
         }
-        for i in targets.indices {
-            for j in targets.indices where j > i && Self.similar(targets[i].features, targets[j].features) {
-                throw MarkerTrackerError.ambiguous(targets[i].name, targets[j].name)
+        for i in references.indices {
+            for j in references.indices where j > i && Self.similar(references[i].features, references[j].features) {
+                throw MarkerTrackerError.ambiguous(references[i].name, references[j].name)
             }
         }
     }
@@ -90,7 +90,7 @@ public final class MarkerTracker: MarkerTracking {
 
     public func process(gray: GrayImage, sequence: UInt64) -> [MarkerObservation] {
         let pyramid = ImagePyramid(gray, levels: 4)
-        var next = [MarkerState?](repeating: nil, count: targets.count)
+        var next = [TrackState?](repeating: nil, count: references.count)
 
         if let previous, previous.levels[0].width == gray.width, previous.levels[0].height == gray.height {
             follow(from: previous, to: pyramid, into: &next)
@@ -105,8 +105,8 @@ public final class MarkerTracker: MarkerTracking {
             framesUntilDetection = settings.recoveryInterval
             // Every second attempt in a row looks for small markers.
             attempts = justLost ? 0 : attempts + 1
-            let features = attempts % 2 == 0 ? settings.detector.detect(in: gray) : settings.detector.detectSmall(in: gray)
-            let found = parallelMap(lost.count) { [targets, matcher] in matcher.detect(targets[lost[$0]], features, gray) }
+            let features = attempts % 2 == 0 ? settings.featureDetector.detect(in: gray) : settings.featureDetector.detectSmall(in: gray)
+            let found = parallelMap(lost.count) { [references, markerDetector] in markerDetector.detect(references[lost[$0]], features, gray) }
             for (i, state) in zip(lost, found) where state != nil {
                 next[i] = state
                 modes[i] = .detected
@@ -115,21 +115,21 @@ public final class MarkerTracker: MarkerTracking {
 
         states = next
         previous = pyramid
-        return targets.indices.map { i in
+        return references.indices.map { i in
             guard let state = next[i] else {
-                return MarkerObservation(markerIndex: i, name: targets[i].name, frameSequence: sequence)
+                return MarkerObservation(markerIndex: i, name: references[i].name, frameSequence: sequence)
             }
-            return MarkerObservation(markerIndex: i, name: targets[i].name, mode: modes[i], homography: state.homography,
-                                     corners: targets[i].outline.map(state.homography.project), inliers: state.inliers,
+            return MarkerObservation(markerIndex: i, name: references[i].name, mode: modes[i], homography: state.homography,
+                                     corners: references[i].outline.map(state.homography.project), inliers: state.inliers,
                                      frameSequence: sequence)
         }
     }
 
-    private func follow(from previous: ImagePyramid, to pyramid: ImagePyramid, into next: inout [MarkerState?]) {
-        for i in targets.indices {
+    private func follow(from previous: ImagePyramid, to pyramid: ImagePyramid, into next: inout [TrackState?]) {
+        for i in references.indices {
             guard let state = states[i] else { continue }
-            let target = targets[i], gray = pyramid.levels[0]
-            let points = matcher.visible(target, state.homography, gray, limit: 60, margin: 9)
+            let reference = references[i], gray = pyramid.levels[0]
+            let points = markerDetector.visible(reference, state.homography, gray, limit: 60, margin: 9)
             guard points.count >= settings.minimumMatches else { continue }
             let moved = flow.track(points.map(state.homography.project), from: previous, to: pyramid)
             var source: [Point2] = [], found: [Point2] = []
@@ -139,8 +139,8 @@ public final class MarkerTracker: MarkerTracking {
             guard source.count >= settings.minimumMatches,
                   let fit = Homography.fit(from: source, to: found, threshold: 2, maxIterations: 300),
                   fit.inliers.count >= max(settings.minimumMatches, source.count / 2),
-                  matcher.usable(target.outline.map(fit.homography.project), gray) else { continue }
-            next[i] = matcher.align(target, fit.homography, gray, passes: 1)
+                  markerDetector.isPlausible(reference.outline.map(fit.homography.project), gray) else { continue }
+            next[i] = markerDetector.align(reference, fit.homography, gray, passes: 1)
         }
     }
 }

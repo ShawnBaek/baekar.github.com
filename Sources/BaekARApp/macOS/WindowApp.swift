@@ -19,36 +19,36 @@ func runWindow(_ options: Options) throws {
 }
 
 /// What the user interface tells the tracking thread.
-private struct Controls: Sendable {
+private struct UserInput: Sendable {
     /// Held mouse button, in frame pixels.
     var press: Point2?
     var contentAspect: Double?
 }
 
-private struct Tracked: Sendable {
+private struct ProcessedFrame: Sendable {
     var frame: Frame
-    var result: SessionResult
+    var result: FrameResult
 }
 
 @MainActor
 private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate {
     private let options: Options
-    private let pipeline: Pipeline
-    private let worker: LatestWorker<CapturedFrame, Tracked>
-    private let controls: Shared<Controls>
+    private let pipeline: FramePipeline
+    private let worker: LatestFrameWorker<CapturedFrame, ProcessedFrame>
+    private let controls: LockedValue<UserInput>
     private let renderer: MetalRenderer
     private let view: PointerView
     private var window: NSWindow?
-    private var camera: Camera?
+    private var camera: CameraCapture?
     private var offline: (any FrameSource)?
     private var content: RGBImage?
-    private let windowStream = WindowStream()
+    private let windowStream = WindowCapture()
     private var stream: SCStream?
     private var shown: (sequence: UInt64, count: Int) = (0, 0)
 
     init(_ options: Options) throws {
         self.options = options
-        let pipeline = try Pipeline(options), controls = Shared(Controls())
+        let pipeline = try FramePipeline(options), controls = LockedValue(UserInput())
         self.pipeline = pipeline
         self.controls = controls
         offline = try pipeline.offlineSource(options.input)
@@ -56,12 +56,12 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
         // The pipeline belongs to the worker until the worker has stopped.
         nonisolated(unsafe) let tracking = pipeline
         let usesHand = options.hand
-        worker = LatestWorker { input in
+        worker = LatestFrameWorker { input in
             let c = controls.value, image = input.frame.image
             if let aspect = c.contentAspect { tracking.addContent(aspect: aspect) }
-            let hand = usesHand ? input.buffer.flatMap { HandDetector().detect($0, width: image.width, height: image.height) } : nil
+            let hand = usesHand ? input.buffer.flatMap { VisionHandDetector().detect($0, width: image.width, height: image.height) } : nil
             do {
-                return Tracked(frame: input.frame, result: try tracking.process(input.frame, hand: hand, press: c.press))
+                return ProcessedFrame(frame: input.frame, result: try tracking.process(input.frame, hand: hand, press: c.press))
             } catch {
                 fatalError("BaekARApp: cannot record: \(error)")
             }
@@ -157,14 +157,14 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
             return alert("BaekAR may not use the camera",
                          "Allow it in System Settings > Privacy & Security > Camera, then open BaekAR again.")
         }
-        let devices = Camera.devices
+        let devices = CameraCapture.devices
         var device = AVCaptureDevice.default(for: .video)
         if case .camera(let number?) = options.input { device = number < devices.count ? devices[number] : nil }
         guard let device else {
             return alert("No camera", "Connect a camera or an iPhone, or run with --simulate. Cameras found: "
                 + (devices.isEmpty ? "none" : devices.enumerated().map { "\($0) \($1.localizedName)" }.joined(separator: ", ")))
         }
-        camera = Camera { [worker] in worker.submit($0) }
+        camera = CameraCapture { [worker] in worker.submit($0) }
         use(device.uniqueID)
     }
 
@@ -178,7 +178,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
         do {
             if text.isEmpty {
                 print("Windows that can be shown, for --window TEXT:")
-                for name in try await WindowStream.list() { print("  \(name)") }
+                for name in try await WindowCapture.list() { print("  \(name)") }
             } else {
                 stream = try await windowStream.start(matching: text)
             }
@@ -199,7 +199,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
         bar.addItem(appItem)
         if offline == nil {
             let item = NSMenuItem(), menu = NSMenu(title: "Camera")
-            for device in Camera.devices {
+            for device in CameraCapture.devices {
                 let entry = menu.addItem(withTitle: device.localizedName, action: #selector(selectCamera(_:)), keyEquivalent: "")
                 entry.target = self
                 entry.representedObject = device.uniqueID
@@ -226,7 +226,7 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
 }
 
 /// A value shared between threads.
-private final class Shared<Value: Sendable>: Sendable {
+private final class LockedValue<Value: Sendable>: Sendable {
     private let storage: Mutex<Value>
     init(_ value: Value) { storage = Mutex(value) }
     var value: Value { storage.withLock { $0 } }

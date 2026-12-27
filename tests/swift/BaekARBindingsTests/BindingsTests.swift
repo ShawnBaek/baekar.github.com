@@ -25,7 +25,7 @@ final class BindingsTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let image = try ImageFile.load(root.appendingPathComponent("assets/image/yejin.jpg").path)
-        let source = SyntheticSource(markers: [image])
+        let source = SyntheticFrameSource(markers: [image])
         let k = source.intrinsics
         withEnv { env in
             let handle = jniCreate(env, nil)

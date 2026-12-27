@@ -4,7 +4,7 @@ import Synchronization
 
 /// Runs `work` on its own queue for live video. When inputs arrive faster than
 /// it can work, it takes the newest and skips the rest.
-public final class LatestWorker<Input: Sendable, Output: Sendable>: Sendable {
+public final class LatestFrameWorker<Input: Sendable, Output: Sendable>: Sendable {
     private struct State: Sendable {
         var pending: Input?
         var busy = false
