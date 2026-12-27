@@ -52,7 +52,18 @@ public final class VisualOdometry {
         public var points: [(image: Point2, world: Vec3)]
     }
 
+    /// What `SpatialMemory` copies after every keyframe.
+    struct KnownPoint {
+        /// The same for as long as the corner is followed; never used twice.
+        var id: Int
+        var position: Vec3
+        /// nil when it is no longer in view.
+        var pixel: Point2?
+        var firstKeyframe: Int
+    }
+
     private struct Track {
+        var id: Int
         var pixel: Point2
         var isFollowed = true
         var position: Vec3?
@@ -71,7 +82,9 @@ public final class VisualOdometry {
     private let flow = OpticalFlow(radius: 7, iterations: 12, maxResidual: 20)
     private var tracks: [Track] = []
     private var keyframes: [Keyframe] = []
-    private var nextKeyframe = 0
+    private var nextKeyframe = 0, nextTrack = 0
+    /// The last update ended with a new keyframe.
+    private(set) var hasNewKeyframe = false
     private var isTracking = false
     private var world = 0
     private var previous: ImagePyramid?
@@ -87,6 +100,7 @@ public final class VisualOdometry {
     ///   - camera: intrinsics of `gray`. Unlike for markers, they must be right.
     ///   - motion: from `OrientationHistory`; helps through fast turns and at the start.
     public func update(_ gray: GrayImage, camera: Intrinsics, motion: CameraMotion? = nil) -> Position {
+        hasNewKeyframe = false
         let pyramid = ImagePyramid(gray, levels: 4)
         let pixel = 2 / (camera.fx + camera.fy)  // in normalized coordinates
         if let previous, previous.levels[0].width != gray.width || previous.levels[0].height != gray.height { reset() }
@@ -188,7 +202,8 @@ public final class VisualOdometry {
             guard !taken[y * columns + x] else { continue }
             for v in (y - 1)...(y + 1) { for u in (x - 1)...(x + 1) { taken[v * columns + u] = true } }
             let p = Point2(Double(c.x) + c.dx, Double(c.y) + c.dy)
-            tracks.append(Track(pixel: p, observations: [(number, camera.normalized(p))]))
+            tracks.append(Track(id: nextTrack, pixel: p, observations: [(number, camera.normalized(p))]))
+            nextTrack += 1
             count += 1
             if count >= settings.maxPoints { break }
         }
@@ -315,6 +330,16 @@ public final class VisualOdometry {
         addCorners(pyramid.levels[0], camera, number)
         forget()
         pointsAtKeyframe = tracks.count { $0.isFollowed && $0.position != nil }
+        hasNewKeyframe = true
+    }
+
+    /// The camera in the last frame, and the keyframes that may still change.
+    var currentView: CameraView { view }
+    var recentKeyframes: [(number: Int, view: CameraView)] { keyframes.map { ($0.number, $0.view) } }
+    var knownPoints: [KnownPoint] {
+        tracks.compactMap { t in
+            t.position.map { KnownPoint(id: t.id, position: $0, pixel: t.isFollowed ? t.pixel : nil, firstKeyframe: t.observations.first?.keyframe ?? 0) }
+        }
     }
 
     private func view(_ number: Int) -> CameraView? {
@@ -328,10 +353,13 @@ public final class VisualOdometry {
     }
 
     private func placeNewPoints(_ pixel: Double) {
+        // About one degree: with less, the distance is mostly noise. In a turn,
+        // when the known points leave the view, a rough distance beats none.
+        let known = tracks.count { $0.isFollowed && $0.position != nil }
+        let minimumAngle = known * 8 < settings.maxPoints ? 0.01 : 0.02
         for i in tracks.indices where tracks[i].isFollowed && tracks[i].position == nil && tracks[i].observations.count >= 2 {
             let rays = tracks[i].observations.compactMap { o in view(o.keyframe).map { (view: $0, ray: o.ray) } }
-            // About one degree: with less, the distance is mostly noise.
-            guard let p = triangulate(rays, minimumAngle: 0.02) else { continue }
+            guard let p = triangulate(rays, minimumAngle: minimumAngle) else { continue }
             if error(p, tracks[i]) < 2 * pixel { tracks[i].position = p } else { tracks[i].isFollowed = false }
         }
     }

@@ -12,6 +12,8 @@ Usage:
   baekar-eval markers --marker IMAGE [--marker IMAGE ...] [--frames N] [--noise SIGMA]
               [--shake DEGREES [--exposure SECONDS] [--no-motion]] --out DIR
   baekar-eval odometry [DIR | --path orbit|walk|wall] [--frames N] [--noise SIGMA] [--no-motion] --out DIR
+  baekar-eval memory [DIR | --path orbit|walk|wall] [--map FILE] [--save FILE] [--frames N] [--noise SIGMA]
+              [--return DIR|PATH [--brightness FACTOR] [--start SECONDS]] [--no-motion] --out DIR
   baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
   baekar-eval dataset DIR [--marker IMAGE ...]
 
@@ -130,6 +132,55 @@ func runOdometry(_ arguments: [String]) throws {
     }
 }
 
+func runMemory(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--path", "--map", "--save", "--frames", "--noise", "--return", "--brightness", "--start", "--out"], flags: ["--no-motion"])
+    let noise = try a.number("--noise", 0.0, atLeast: 0)
+    let source: any FrameSource
+    if let directory = a.rest.first {
+        source = try DatasetReader(directory: URL(fileURLWithPath: directory, isDirectory: true))
+    } else {
+        let name = a.values["--path"]?.last ?? "orbit"
+        guard let path = SyntheticRoomSource.Path(rawValue: name) else {
+            throw UsageError(description: "--path \(name): expected \(SyntheticRoomSource.Path.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
+        source = SyntheticRoomSource(path: path, noise: noise)
+    }
+    let out = URL(fileURLWithPath: try a.one("--out"), isDirectory: true)
+    let limit = try a.number("--frames", a.rest.isEmpty ? 720 : Int.max, atLeast: 1)
+    let map = try a.values["--map"]?.last.map { try SpatialMap(encoded: [UInt8](Data(contentsOf: URL(fileURLWithPath: $0)))) }
+    let memory = SpatialMemory(map: map ?? SpatialMap())
+    let b = try MemoryBenchmark.run(source: source, memory: memory, frames: limit, usesMotion: !a.flags.contains("--no-motion"))
+    func f(_ x: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", x) }
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    try TUMTrajectory.format(b.live).write(to: out.appendingPathComponent("live.txt"), atomically: true, encoding: .utf8)
+    try TUMTrajectory.format(b.learned).write(to: out.appendingPathComponent("learned.txt"), atomically: true, encoding: .utf8)
+    print("\(b.frames) frames, place known in \(b.trackedFrames), first after \(b.framesToFirstPose); recognized \(b.recognitions) times, map corrected \(b.corrections) times")
+    print("time per frame: \(ErrorStats(b.latency).description(unit: "ms"))")
+    let bytes = memory.map.encoded()
+    print("map: \(memory.map.cameraPoses.count) keyframes, \(memory.map.points.count) points, \(bytes.count / 1024) KB")
+    let c = b.mapComparison, live = TrajectoryComparison(estimate: b.live, reference: b.reference, withScale: true)
+    if live.matchedPoses >= 3 { print("while running, ATE: \(live.ate.description(unit: "m"))") }
+    if c.matchedPoses >= 3 {
+        try Report.write(c, reference: b.reference, withScale: true, title: "Map: \(source.name)", to: out)
+        print("finished map, ATE: \(c.ate.description(unit: "m"))")
+        if let m = memory.map.metresPerUnit { print("metres per unit: \(f(m, 3)), true \(f(c.alignment.scale, 3))") }
+    }
+    // Another visit with nothing but the saved bytes.
+    if let place = a.values["--return"]?.last {
+        let visit: any FrameSource = if let path = SyntheticRoomSource.Path(rawValue: place) {
+            SyntheticRoomSource(path: path, noise: noise, brightness: try a.number("--brightness", 1.0, atLeast: 0), start: try a.number("--start", 0.0, atLeast: 0))
+        } else {
+            try DatasetReader(directory: URL(fileURLWithPath: place, isDirectory: true))
+        }
+        let again = SpatialMemory(map: try SpatialMap(encoded: bytes)), known = again.map
+        let r = try MemoryBenchmark.run(source: visit, memory: again, frames: visit is DatasetReader ? Int.max : 300, usesMotion: !a.flags.contains("--no-motion"))
+        print("return: \(r.frames) frames, place known in \(r.trackedFrames), first after \(r.framesToFirstPose); recognized \(r.recognitions) times")
+        print("return, error: \(r.errors(alignment: c.alignment).description(unit: "m"))")
+        print("return, time per frame: \(ErrorStats(r.latency).description(unit: "ms")); map grew by \(again.map.cameraPoses.count - known.cameraPoses.count) keyframes")
+    }
+    if let file = a.values["--save"]?.last { try Data(bytes).write(to: URL(fileURLWithPath: file)) }
+}
+
 func runTrajectory(_ arguments: [String]) throws {
     let a = try Arguments(arguments, options: ["--estimate", "--reference", "--max-diff", "--delta", "--out"], flags: ["--sim3"])
     let reference = try TUMTrajectory.read(try a.one("--reference"))
@@ -166,6 +217,7 @@ do {
     switch arguments.first {
     case "markers": try runMarkers(Array(arguments.dropFirst()))
     case "odometry": try runOdometry(Array(arguments.dropFirst()))
+    case "memory": try runMemory(Array(arguments.dropFirst()))
     case "trajectory": try runTrajectory(Array(arguments.dropFirst()))
     case "dataset": try runDataset(Array(arguments.dropFirst()))
     case "--help", "-h": print(usage, terminator: "")

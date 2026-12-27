@@ -119,7 +119,31 @@ An accelerometer feels changes of speed. Take two stretches of half a second in 
 - The expected error comes from what the solution leaves unexplained, plus 1 %. Above 5 % there is no estimate.
 - Frames wait until the readings around them have arrived.
 
-## 5. Threads
+## 5. `SpatialMemory.update`, step by step
+
+```mermaid
+stateDiagram-v2
+    [*] --> starting: empty map
+    [*] --> searching: saved map
+    starting --> tracking: odometry has started
+    searching --> tracking: place recognized
+    tracking --> searching: camera lost
+```
+
+1. **Follow.** `VisualOdometry` says how the camera moves in its own world. `correction` (turn, shift and size) leads from there to the map.
+2. **Without odometry**, each picture is looked up in the map on its own.
+3. **At a keyframe**, look for the place among everything but the last twelve keyframes of this stretch:
+    1. Every feature votes for the keyframes whose points look like it. A descriptor is filed under each of its sixteen 16-bit words, so one lookup finds most points that differ in up to 50 of 256 bits.
+    2. For the best three keyframes: match against their points, find the camera position that most pairs agree on (RANSAC, starting at the keyframe's position), then look for every point near where it should be.
+    3. Compare the distances of corners that map and odometry both know. That gives the difference in size.
+4. **Use the answer.** Not yet connected: the sketch joins the map. Small difference: follow it gently. Large difference after new keyframes: a loop has closed, and `PoseGraph` spreads it over the path.
+5. **Learn**, unless the place is already known well: store the keyframe, its points, and new looks of old points. Keyframes that odometry still improves are copied again.
+
+`PoseGraph` has seven unknowns per keyframe: turn, shift, size. Keyframes are linked mostly to their neighbours, so an envelope Cholesky solver keeps the cost nearly proportional to their number.
+
+**File** (`SpatialMap.encoded()`, little-endian): `BKMAP`, version, four counts, metres per unit, down, keyframes (24 bytes each), points (21 bytes and 32 per look), links, anchors, FNV-1a checksum.
+
+## 6. Threads
 
 | Thread | Work | Shared state |
 |---|---|---|
@@ -132,7 +156,7 @@ An accelerometer feels changes of speed. Take two stretches of half a second in 
 
 `BaekARSession` itself has no lock. It belongs to one thread at a time, and the caller chooses which.
 
-## 6. Interfaces
+## 7. Interfaces
 
 **Swift**
 
@@ -142,9 +166,9 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
             hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult
 ```
 
-**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`), not dragging.
+**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`) and memory (`baekar_memory_*`), not dragging.
 
-## 7. Errors
+## 8. Errors
 
 | Kind | Example | Handling |
 |---|---|---|
@@ -153,7 +177,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | Bad input from outside | Damaged PNG, dataset path that leaves its folder | Thrown by the reader before the engine sees it |
 | Misuse from C | Bad stride, `process` before `start` | Return value -1 |
 
-## 8. Patterns
+## 9. Patterns
 
 | Pattern | Where | Why here |
 |---|---|---|
@@ -164,21 +188,24 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | State machine | `MarkerObservation.Mode`, `PinchGesture` | Pinch starts at 0.25 palm lengths and ends at 0.40, so it does not flicker |
 | Command list | `DrawCommand` | Two renderers draw the same thing; Linux checks what the Mac shows |
 
-## 9. Tests
+## 10. Tests
 
 - Synthetic camera with known truth: accuracy, recovery, ten markers, fast turns with blur, occlusion.
-- Synthetic room with known truth: three paths, turning on the spot, loss and restart. KITTI by hand, because its license does not allow a copy here.
+- Synthetic room with known truth: three paths, turning on the spot, loss and restart. Two visits to it, with other light and other ways. KITTI by hand, because its license does not allow a copy here.
 - The same engine through Swift, C and JNI.
 - CI on Linux, macOS and an Android emulator.
 - Not covered: real cameras and motion sensors, energy use, heat.
 
-## 10. Known weak points
+## 11. Known weak points
 
 - `BaekARSession` and `NativeEngine` (in the bindings) both turn outlines into poses. Dragging on Android would be the moment to share that code.
 - Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
 - `OrientationHistory` exists in Swift and in Kotlin. Both are small, but a fix must go into both.
 - Odometry cannot place new points while the camera only turns. A quick turn on the spot loses it once the known points have left the view.
 - The scale of odometry drifts a little along the path, and `ScaleEstimator` reports only the recent one. It trusts that frames and readings share a clock; it does not measure the delay.
-- Odometry is not connected to `BaekARSession`.
+- Neither odometry nor `SpatialMemory` is connected to `BaekARSession`.
+- `SpatialMemory` does the work of a keyframe within the frame, about ten times the time of others. Run it in a `LatestFrameWorker`.
+- A map only grows. Points that are gone, such as moved furniture, stay, and a place seen from new directions is stored again.
+- A place is recognized from roughly the directions it was seen from. The way back along a corridor is a new place until both ways meet.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.

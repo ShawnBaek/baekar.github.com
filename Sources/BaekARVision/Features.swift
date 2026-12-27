@@ -102,6 +102,28 @@ public struct FeatureDetector: Sendable {
         }
     }
 
+    /// Describes given corners as they would look from here and from farther
+    /// away: at the levels `levels` of the pyramid. Leaves out what is too close to
+    /// the edge. `index` tells which point each feature belongs to.
+    func describe(_ points: [Point2], in image: GrayImage, levels: [Int]) -> (features: Features, index: [Int]) {
+        var out = Features(), index: [Int] = []
+        for level in levels {
+            let scale = pow(scaleFactor, Double(level)), small = level == 0 ? image : image.shrunk(by: scale)
+            var corners: [Corner] = []
+            for (i, p) in points.enumerated() {
+                let q = p * (1 / scale), x = Int(q.x.rounded()), y = Int(q.y.rounded())
+                guard x >= Self.border, y >= Self.border, x < small.width - Self.border, y < small.height - Self.border else { continue }
+                corners.append(Corner(x: x, y: y, score: 0, dx: q.x - Double(x), dy: q.y - Double(y)))
+                index.append(i)
+            }
+            let part = describe(corners, in: small, scale: scale)
+            out.points += part.points
+            out.descriptors += part.descriptors
+            out.scales += part.scales
+        }
+        return (out, index)
+    }
+
     /// Like `detect`, after doubling the image. A descriptor then covers half
     /// the area, which tells apart far more places on a marker that is small in
     /// the frame. About four times the work.
@@ -117,7 +139,10 @@ public struct FeatureDetector: Sendable {
 
     private func detect(level image: GrayImage, scale: Double, quota: Int) -> Features {
         let corners = Self.fastCorners(image, threshold: threshold, border: Self.border)
-        let selected = Self.spread(corners, quota: quota, width: image.width, height: image.height)
+        return describe(Self.spread(corners, quota: quota, width: image.width, height: image.height), in: image, scale: scale)
+    }
+
+    private func describe(_ selected: [Corner], in image: GrayImage, scale: Double) -> Features {
         let smooth = image.smoothed()
         var out = Features()
         out.points.reserveCapacity(selected.count)

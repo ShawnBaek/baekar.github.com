@@ -3,6 +3,7 @@
 #include "baekar.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -61,10 +62,12 @@ int main(void) {
         int size = 4 + RANDOM(16), x0 = RANDOM(FW * 2 - 20), y0 = RANDOM(FH - 20), grey = RANDOM(256);
         for (int y = y0; y < y0 + size; y++) for (int x = x0; x < x0 + size; x++) far[y * FW * 2 + x] = grey;
     }
-    void *o = baekar_odometry_create();
+    void *o = baekar_odometry_create(), *m = baekar_memory_create(NULL, 0);
     float pose[12];
     CHECK(baekar_odometry_update(o, view, FW, FH, FW - 1, 576, 576, 320, 240, NULL, pose) == -1);
     int tracked = 0;
+    float place[12];
+    CHECK(baekar_memory_set_anchor(m, "too early", (float[12]){1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}) == -1);
     for (int f = 0; f < 60; f++) {
         for (int y = 0; y < FH; y++) for (int x = 0; x < FW; x++) view[y * FW + x] = far[y * FW * 2 + x + 2 * f];
         /* The near layer is twice as close, so it moves twice as fast. */
@@ -73,10 +76,34 @@ int main(void) {
             if (c >= 0 && c < FW) view[(y + 80) * FW + c] = marker[y * W + x];
         }
         tracked += baekar_odometry_update(o, view, FW, FH, FW, 576, 576, 320, 240, still, pose) == BAEKAR_TRACKING;
+        baekar_memory_update(m, view, FW, FH, FW, 576, 576, 320, 240, f / 30.0, still, place);
     }
     CHECK(tracked > 30);
     CHECK(pose[3] > 0.1 && fabsf(pose[7]) < 0.02f * pose[3] && fabsf(pose[11]) < 0.05f * pose[3]);
     baekar_odometry_destroy(o);
+
+    /* Saved, read again, and recognized from a single picture. */
+    CHECK(baekar_memory_set_anchor(m, "레시피", place) == 0);
+    int64_t bytes = baekar_memory_save(m, NULL, 0);
+    uint8_t *saved = malloc(bytes);
+    CHECK(saved && baekar_memory_save(m, saved, bytes) == bytes);
+    baekar_memory_destroy(m);
+    m = baekar_memory_create(saved, bytes);
+    CHECK(m);
+    CHECK(baekar_memory_update(m, view, FW, FH, FW, 576, 576, 320, 240, 0, NULL, pose) == BAEKAR_TRACKING);
+    CHECK(fabsf(pose[3] - place[3]) < 0.02f && fabsf(pose[11] - place[11]) < 0.02f);
+    char name[32];
+    CHECK(baekar_memory_get_anchor(m, 0, name, sizeof name, pose) == 9 && strcmp(name, "레시피") == 0);
+    CHECK(fabsf(pose[3] - place[3]) < 1e-5f && baekar_memory_get_anchor(m, 1, NULL, 0, NULL) == -1);
+    baekar_memory_remove_anchor(m, "레시피");
+    CHECK(baekar_memory_get_anchor(m, 0, NULL, 0, NULL) == -1);
+    memset(view, 9, sizeof view);
+    CHECK(baekar_memory_update(m, view, FW, FH, FW, 576, 576, 320, 240, 0, NULL, pose) == BAEKAR_SEARCHING);
+    baekar_memory_destroy(m);
+    saved[bytes / 2] ^= 1;
+    CHECK(baekar_memory_create(saved, bytes) == NULL);
+    free(saved);
+    printf("memory: %lld bytes, recognized\n", (long long)bytes);
 
     /* A camera that swings to and fro by 0.1 units, felt as 0.2 m. */
     void *s = baekar_scale_create();

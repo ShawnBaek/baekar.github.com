@@ -71,6 +71,37 @@ void baekar_scale_add(void *scale, double time, double x, double y, double z);
  * Returns 0 while it is not known. */
 int32_t baekar_scale_update(void *scale, double time, const float *world_from_camera, double out[5]);
 
+/* Places that are remembered: finds the camera where it has been before, now
+ * or on another day. It includes odometry and the search for real sizes, so
+ * use it instead of those. One object, one thread at a time.
+ * Create it with what baekar_memory_save wrote earlier, or with NULL and 0 for
+ * an empty map. Returns NULL when the bytes are damaged or not a map. */
+enum { BAEKAR_SEARCHING = 3 };
+
+void *baekar_memory_create(const uint8_t *map, int64_t length);
+void baekar_memory_destroy(void *memory);
+/* Optional, before the frame it belongs to; as for baekar_scale_add. */
+void baekar_memory_add_acceleration(void *memory, double time, double x, double y, double z);
+/* Returns BAEKAR_STARTING while the map is empty, BAEKAR_SEARCHING while this
+ * place has not been recognized, BAEKAR_TRACKING with map_from_camera (3x4,
+ * row-major) in `out`, or -1 for bad input. `time` matters only with
+ * accelerations; `motion` is as for baekar_process and may be NULL. */
+int32_t baekar_memory_update(void *memory, const uint8_t *gray, int32_t width, int32_t height, int32_t stride,
+                             double fx, double fy, double cx, double cy, double time, const double *motion, float out[12]);
+/* Returns how many bytes the map needs, and writes them if `capacity` is
+ * enough. Call it with NULL and 0 to ask for the size. */
+int64_t baekar_memory_save(void *memory, uint8_t *out, int64_t capacity);
+/* Length of one map unit, or 0 while it is not known. */
+double baekar_memory_metres_per_unit(void *memory);
+/* Things left at a place, by name (UTF-8, ends with a zero). An anchor of the
+ * same name moves. `pose` is map_from_anchor, 3x4 row-major. Returns 0, or -1
+ * while the map is empty or when the pose is not a rotation. */
+int32_t baekar_memory_set_anchor(void *memory, const char *name, const float pose[12]);
+void baekar_memory_remove_anchor(void *memory, const char *name);
+/* The anchors are numbered from 0. Returns the length of the name in bytes, or
+ * -1 when there is no such anchor. `name` and `pose` may be NULL. */
+int32_t baekar_memory_get_anchor(void *memory, int32_t index, char *name, int32_t capacity, float pose[12]);
+
 #ifdef __cplusplus
 }
 #endif

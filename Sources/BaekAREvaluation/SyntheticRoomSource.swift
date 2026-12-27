@@ -25,7 +25,7 @@ public final class SyntheticRoomSource: FrameSource {
     public let name: String
     public let intrinsics: Intrinsics
     private let path: Path
-    private let noise: Double
+    private let noise: Double, brightness: Double, start: Double
     private var surfaces: [Surface] = []
     private var index = 0
     private var random = SplitMix64(seed: 11)
@@ -34,8 +34,15 @@ public final class SyntheticRoomSource: FrameSource {
     /// Seconds for one round.
     private let round = 24.0
 
-    public init(path: Path = .orbit, width: Int = 640, height: Int = 480, noise: Double = 0) {
+    /// - Parameters:
+    ///   - brightness: 1 as painted; other values are other light or exposure.
+    ///   - start: seconds into the path.
+    public init(path: Path = .orbit, width: Int = 640, height: Int = 480, noise: Double = 0,
+                brightness: Double = 1, start: Double = 0) {
         self.path = path
+        self.brightness = brightness
+        self.start = start
+        readings = Int(start * 100)
         self.noise = noise
         name = "synthetic room, \(path.rawValue)"
         intrinsics = Intrinsics(fx: 0.9 * Double(width), fy: 0.9 * Double(width), cx: Double(width) / 2, cy: Double(height) / 2,
@@ -106,9 +113,12 @@ public final class SyntheticRoomSource: FrameSource {
     }
 
     public func next() -> Frame? {
-        let time = Double(index) / 30, pose = pose(at: time)
+        let time = start + Double(index) / 30, pose = pose(at: time)
         index += 1
         var image = render(pose)
+        if brightness != 1 {
+            for i in image.pixels.indices { image.pixels[i] = UInt8(min(255, Double(image.pixels[i]) * brightness)) }
+        }
         if noise > 0 {
             for i in image.pixels.indices {
                 image.pixels[i] = UInt8(max(0, min(255, Double(image.pixels[i]) + noise * random.gaussian() + 0.5)))

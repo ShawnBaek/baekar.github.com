@@ -5,7 +5,7 @@
 
 **Offline augmented reality in pure Swift.** BaekAR finds pictures you choose in camera frames, returns their position in 3D and lets people pick and drag content on them by hand. Everything runs on the device. It needs no server, no account and no third-party library.
 
-I built BaekAR for my master's thesis at Yonsei University in 2012 (Windows, OpenCV, DirectX). This is the same idea rewritten in Swift 6.4. Next, it learns to remember places and to work with a language model on the device ([roadmap](docs/roadmap.md)).
+I built BaekAR for my master's thesis at Yonsei University in 2012 (Windows, OpenCV, DirectX). This is the same idea rewritten in Swift 6.4. It also follows the camera without a marker and remembers places. Next, it learns to work with a language model on the device ([roadmap](docs/roadmap.md)).
 
 ## Quick start
 
@@ -70,6 +70,31 @@ let result = session.update(gray, camera: intrinsics, motion: motion)
 
 A marker with `isPredicted` was not seen in this frame; the sensors placed it where it was a moment ago, for up to 15 frames. AirPods know where the head points: `HeadPointer` turns `CMHeadphoneMotionManager` attitudes into the `gaze:` position. Try it on a Mac with `open dist/BaekAR.app --args --head --window Safari`.
 
+### Remember a place
+
+`SpatialMemory` finds the camera where it has been before, now or on another day. No marker, no server:
+
+```swift
+let memory = SpatialMemory()  // on return: SpatialMemory(map: try SpatialMap(encoded: savedBytes))
+
+// For every frame. `camera` must be right here; the rest is optional.
+let place = memory.update(gray, camera: intrinsics, motion: motion, time: middleOfExposure, accelerations: accelerations)
+if let pose = place.pose {                  // map_from_camera
+    memory.setAnchor("recipe", at: pose)    // leave something here
+}
+
+for anchor in memory.map.anchors { print(anchor.name, anchor.pose) }
+let bytes = memory.map.encoded()            // [UInt8], for a file; it holds no pictures
+```
+
+- `place.state` is `.starting` with an empty map until the camera has moved sideways a little, `.searching` while a known map has not been recognized yet, and `.tracking` when `pose` is known.
+- When the camera comes back to where it was, the whole map is corrected and `place.isCorrected` is true. Anchors move along, so read their poses again.
+- With `accelerations` the map learns real sizes: `memory.map.metresPerUnit`.
+- `settings.isLearning = false` keeps the map as it is.
+- A map holds points and their descriptors, no pictures. Treat it as private all the same: it describes a room.
+
+`SpatialMemory` contains the two parts below. Use them alone when nothing has to be remembered.
+
 ### Without a marker
 
 `VisualOdometry` follows the camera through a place it has never seen:
@@ -125,7 +150,7 @@ ar.close()
 
 `MotionTracker(context, sensorOrientation)` reads the phone's sensors; pass `motion = tracker.at(middleOfExposure, exposure)` to `process`. The [demo](android/demo/src/main/java/com/baekar/demo/MainActivity.kt) shows how to get these times from Camera2.
 
-`VisualOdometry().update(...)` follows the camera without a marker, as in Swift. For real sizes, create the tracker with `withAcceleration = true` and call `ScaleEstimator().update(pose, middleOfExposure, tracker.accelerations())` for every frame.
+`VisualOdometry().update(...)` follows the camera without a marker, as in Swift. `SpatialMemory(savedBytes)` remembers places: `update`, `setAnchor`, `anchors`, `save`. For real sizes, create the tracker with `withAcceleration = true` and call `ScaleEstimator().update(pose, middleOfExposure, tracker.accelerations())` for every frame.
 
 ## Use it from C and other languages
 
@@ -148,6 +173,7 @@ ar.close()
 |---|---|---|---|---|
 | Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
 | Camera motion without a marker | yes | yes | yes | yes |
+| Remembering places | yes | yes | yes | yes |
 | Real sizes without a marker | no accelerometer | yes | bring readings | yes |
 | Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
 | Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
@@ -159,8 +185,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 248 KB | 125 KB |
-| x86-64, Embedded Swift, needs only libc | 330 KB | 146 KB |
+| arm64, Embedded Swift, needs only libc | 330 KB | 176 KB |
+| x86-64, Embedded Swift, needs only libc | 445 KB | 205 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -218,6 +244,32 @@ Real sizes from the accelerometer, in the same runs:
 
 A car changes its speed slowly, so two of the three drives do not tell the scale within 5 %, and the estimator says so. The room's accelerometer is simulated: 100 readings a second with noise, a constant error, and 4 cm beside the camera.
 
+Remembering places. The map is made in one visit and saved; the next visit starts from the saved bytes. Errors are distances between estimated and true camera positions (RMSE):
+
+| First visit | Map error | Next visit | Found after | Error then |
+|---|---|---|---|---|
+| Room, looking outwards | 0.3 cm | The same way, 40 % darker | 1st frame | 0.4 cm |
+| | | Another way, 20 % brighter | 3rd frame | 0.7 cm |
+| Room, walking ahead | 0.4 cm | Another way | 7th frame | 1.6 cm |
+| The same, without a gyroscope | 0.7 cm | The same way, 30 % darker | 1st frame | 3.1 cm, at most 10 cm |
+| One flat wall | 0.3 cm | The same wall | 1st frame | 1.5 cm |
+| | | Another way, which first looks elsewhere | 119th frame | 1.8 cm |
+
+| KITTI 2011_09_30 drive 27, a round of 694 m | Error |
+|---|---|
+| Odometry alone | 19.4 m |
+| Finished map, after recognizing the start | 2.0 m |
+
+- The first 400 frames of KITTI's right camera, 54 cm beside the one that made the map, were all found in it, with an error of 2.4 m. Most of that is the error of the map itself.
+- About 1400 frames of other places (three other drives, the street against the room's map, the room against the street's) were never mistaken for a known one.
+- Time per frame: 4.6 ms median, 40 ms for the 95th percentile and at most 49 ms, because new keyframes are compared with the map. KITTI's larger images: 7.5, 99 and 144 ms.
+- Size: 367 KB for the room, 1.6 MB for the 694 m of street.
+- Room and light are simulated. Moved furniture, daylight against lamps, and a hand-held phone have not been tested.
+
+```bash
+swift run -c release baekar-eval memory --path orbit --noise 4 --return walk --brightness 1.2 --start 3 --out report
+```
+
 ## Repository map
 
 | Path | What it is |
@@ -238,7 +290,16 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
 
-### M2 Camera motion without a marker, (2026-12-27)
+### M3 Spatial memory (2026-12-27)
+
+- `SpatialMemory` in Swift, C and Kotlin: saves a place, recognizes it from a single picture on return, and keeps anchors where people left them.
+- Closing a loop spreads the drift over the whole path: 19.4 m of error became 2.0 m on a 694 m round through a real town.
+- The index for recognition needs no trained vocabulary, so nothing has to be shipped with the library.
+- Odometry no longer loses the camera in sharp turns: when few known points are left, it accepts rougher distances.
+- The arm64 library grew from 248 to 330 KB.
+- Open: a hand-held phone, places that change, and less work at keyframes.
+
+### M2 Camera motion without a marker (2026-12-27)
 
 - `VisualOdometry` in Swift, C and Kotlin: it follows corners, works out the start from two pictures, and keeps improving the last seven keyframes together with the points they see.
 - First result on real recordings: 13 cm of error over 100 m of driving (KITTI), without losing the camera.

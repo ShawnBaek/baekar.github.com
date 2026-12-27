@@ -70,6 +70,50 @@ final class BindingsTests: XCTestCase {
         }
     }
 
+    func testMemoryThroughJNI() {
+        withEnv { env in
+            func update(_ handle: Int64, _ room: SyntheticRoomSource) -> (Int32, [Float]) {
+                var pixels = room.next()!.image.gray.pixels, values = [Float](repeating: 0, count: 12)
+                let k = room.intrinsics
+                let state = pixels.withUnsafeMutableBytes { p in
+                    values.withUnsafeMutableBytes { v in
+                        var gray = Buffer(address: p.baseAddress!, capacity: Int64(p.count)), out = Buffer(address: v.baseAddress!, capacity: 12)
+                        return jniMemoryUpdate(env, nil, handle, &gray, 640, 480, 640, k.fx, k.fy, k.cx, k.cy, 0, nil, &out)
+                    }
+                }
+                return (state, values)
+            }
+            let memory = jniMemoryCreate(env, nil, nil, 0), room = SyntheticRoomSource(path: .orbit)
+            XCTAssertEqual(update(memory, room).0, 0)
+            var last: (Int32, [Float]) = (0, [])
+            for _ in 0..<60 { last = update(memory, room) }
+            XCTAssertEqual(last.0, 1)
+
+            var name = Array("door".utf8) + [0], saved = [UInt8](repeating: 0, count: Int(jniMemorySave(env, nil, memory, nil, 0)))
+            name.withUnsafeMutableBytes { n in
+                last.1.withUnsafeMutableBytes { p in
+                    var text = Buffer(address: n.baseAddress!, capacity: 5), pose = Buffer(address: p.baseAddress!, capacity: 12)
+                    XCTAssertEqual(jniMemorySetAnchor(env, nil, memory, &text, 4, &pose), -1, "the zero at the end is missing")
+                    XCTAssertEqual(jniMemorySetAnchor(env, nil, memory, &text, 5, &pose), 0)
+                }
+            }
+            XCTAssertEqual(jniMemoryGetAnchor(env, nil, memory, 0, nil, 0, nil), 4)
+            XCTAssertEqual(jniMemoryGetAnchor(env, nil, memory, 1, nil, 0, nil), -1)
+            saved = [UInt8](repeating: 0, count: Int(jniMemorySave(env, nil, memory, nil, 0)))
+            let again = saved.withUnsafeMutableBytes { s in
+                var bytes = Buffer(address: s.baseAddress!, capacity: Int64(s.count))
+                _ = jniMemorySave(env, nil, memory, &bytes, Int32(s.count))
+                XCTAssertEqual(jniMemoryCreate(env, nil, &bytes, Int32(s.count - 1)), 0, "cut off")
+                return jniMemoryCreate(env, nil, &bytes, Int32(s.count))
+            }
+            XCTAssertNotEqual(again, 0)
+            XCTAssertEqual(update(again, room).0, 1)
+            XCTAssertEqual(jniMemoryGetAnchor(env, nil, again, 0, nil, 0, nil), 4)
+            jniMemoryDestroy(env, nil, memory)
+            jniMemoryDestroy(env, nil, again)
+        }
+    }
+
     func testTrackingThroughJNI() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

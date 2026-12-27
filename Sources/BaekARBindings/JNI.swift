@@ -94,3 +94,64 @@ public func jniScaleUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: I
     return baekarScaleUpdate(scale, time, address(env, pose, bytes: 12 * 4, elementSize: 4)?.assumingMemoryBound(to: Float.self),
                              values.assumingMemoryBound(to: Double.self))
 }
+
+/// 0 when the bytes are not a map.
+@c(Java_com_baekar_engine_SpatialMemory_nativeCreate)
+public func jniMemoryCreate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ map: UnsafeRawPointer?, _ length: Int32) -> Int64 {
+    guard map != nil else { return Int64(Int(bitPattern: baekarMemoryCreate(nil, 0))) }
+    guard length > 0, let bytes = address(env, map, bytes: Int(length)) else { return 0 }
+    return Int64(Int(bitPattern: baekarMemoryCreate(bytes.assumingMemoryBound(to: UInt8.self), Int64(length))))
+}
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeDestroy)
+public func jniMemoryDestroy(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) { baekarMemoryDestroy(pointer(handle)) }
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeAddAcceleration)
+public func jniMemoryAddAcceleration(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ time: Double, _ x: Double, _ y: Double, _ z: Double) {
+    if let memory = pointer(handle) { baekarMemoryAddAcceleration(memory, time, x, y, z) }
+}
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeUpdate)
+public func jniMemoryUpdate(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ gray: UnsafeRawPointer?,
+                            _ width: Int32, _ height: Int32, _ stride: Int32, _ fx: Double, _ fy: Double,
+                            _ cx: Double, _ cy: Double, _ time: Double, _ motion: UnsafeRawPointer?, _ out: UnsafeRawPointer?) -> Int32 {
+    guard let memory = pointer(handle),
+          let pixels = address(env, gray, bytes: imageBytes(width, height, stride)),
+          let values = address(env, out, bytes: 12 * 4, elementSize: 4) else { return -1 }
+    return baekarMemoryUpdate(memory, pixels.assumingMemoryBound(to: UInt8.self), width, height, stride, fx, fy, cx, cy, time,
+                              address(env, motion, bytes: 12 * 8, elementSize: 8)?.assumingMemoryBound(to: Double.self),
+                              values.assumingMemoryBound(to: Float.self))
+}
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeSave)
+public func jniMemorySave(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ out: UnsafeRawPointer?, _ capacity: Int32) -> Int64 {
+    guard let memory = pointer(handle) else { return -1 }
+    return baekarMemorySave(memory, address(env, out, bytes: Int(capacity))?.assumingMemoryBound(to: UInt8.self), Int64(capacity))
+}
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeMetresPerUnit)
+public func jniMemoryMetresPerUnit(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64) -> Double {
+    pointer(handle).map(baekarMemoryMetresPerUnit) ?? 0
+}
+
+/// `name` ends with a zero. A NULL pose removes the anchor.
+@c(Java_com_baekar_engine_SpatialMemory_nativeSetAnchor)
+public func jniMemorySetAnchor(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ name: UnsafeRawPointer?, _ length: Int32,
+                               _ pose: UnsafeRawPointer?) -> Int32 {
+    guard let memory = pointer(handle), length > 0, let bytes = address(env, name, bytes: Int(length))?.assumingMemoryBound(to: UInt8.self),
+          bytes[Int(length) - 1] == 0 else { return -1 }
+    guard pose != nil else {
+        baekarMemoryRemoveAnchor(memory, bytes)
+        return 0
+    }
+    guard let values = address(env, pose, bytes: 12 * 4, elementSize: 4) else { return -1 }
+    return baekarMemorySetAnchor(memory, bytes, values.assumingMemoryBound(to: Float.self))
+}
+
+@c(Java_com_baekar_engine_SpatialMemory_nativeGetAnchor)
+public func jniMemoryGetAnchor(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ index: Int32, _ name: UnsafeRawPointer?,
+                               _ capacity: Int32, _ pose: UnsafeRawPointer?) -> Int32 {
+    guard let memory = pointer(handle) else { return -1 }
+    return baekarMemoryGetAnchor(memory, index, address(env, name, bytes: Int(capacity))?.assumingMemoryBound(to: UInt8.self), capacity,
+                                 address(env, pose, bytes: 12 * 4, elementSize: 4)?.assumingMemoryBound(to: Float.self))
+}
