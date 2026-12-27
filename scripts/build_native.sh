@@ -31,7 +31,7 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 # Embedded Swift compiles the engine as one module, so the imports of its own
 # modules go away.
-for f in "$root"/Sources/BaekARCore/*.swift "$root"/Sources/BaekARVision/*.swift "$root"/Sources/BaekARBindings/*.swift; do
+for f in "$root"/Sources/BaekARCore/*.swift "$root"/Sources/BaekARVision/*.swift "$root"/Sources/BaekARLanguage/*.swift "$root"/Sources/BaekARBindings/*.swift; do
     sed '/^import BaekAR/d' "$f" > "$work/$(basename "$f")"
 done
 swiftc -enable-experimental-feature Embedded -enable-experimental-feature Extern -swift-version 6 \

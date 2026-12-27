@@ -1,12 +1,15 @@
 // Places that are remembered, as C functions (include/baekar.h).
 
 import BaekARCore
+import BaekARLanguage
 import BaekARVision
 
 private final class MemoryObject {
     let memory: SpatialMemory
     /// Since the last frame.
     var accelerations: [AccelerationReading] = []
+    /// What the last tool said.
+    var answer = ""
     init(_ map: SpatialMap) { memory = SpatialMemory(map: map) }
 }
 
@@ -109,4 +112,55 @@ public func baekarMemoryGetAnchor(_ handle: UnsafeMutableRawPointer, _ index: In
     }
     if let pose { write(anchor.pose, to: pose) }
     return Int32(bytes.count)
+}
+
+/// The length in bytes. Writes as much as fits, always with a zero at the end.
+private func write(_ text: String, to out: UnsafeMutablePointer<UInt8>?, _ capacity: Int64) -> Int64 {
+    let bytes = [UInt8](text.utf8)
+    if let out, capacity > 0 {
+        let n = min(bytes.count, Int(capacity) - 1)
+        for i in 0..<n { out[i] = bytes[i] }
+        out[n] = 0
+    }
+    return Int64(bytes.count)
+}
+
+/// 0, or -1 when there is no such anchor.
+@c(baekar_memory_set_note)
+public func baekarMemorySetNote(_ handle: UnsafeMutableRawPointer, _ name: UnsafePointer<UInt8>, _ note: UnsafePointer<UInt8>) -> Int32 {
+    let memory = object(handle).memory, name = text(name)
+    guard let anchor = memory.map.anchors.first(where: { $0.name.utf8.elementsEqual(name.utf8) }) else { return -1 }
+    memory.setAnchor(name, at: anchor.pose, note: text(note))
+    return 0
+}
+
+@c(baekar_memory_get_note)
+public func baekarMemoryGetNote(_ handle: UnsafeMutableRawPointer, _ index: Int32, _ out: UnsafeMutablePointer<UInt8>?, _ capacity: Int64) -> Int64 {
+    let anchors = object(handle).memory.map.anchors
+    guard index >= 0, Int(index) < anchors.count else { return -1 }
+    return write(anchors[Int(index)].note, to: out, capacity)
+}
+
+@c(baekar_tool_definitions)
+public func baekarToolDefinitions(_ out: UnsafeMutablePointer<UInt8>?, _ capacity: Int64) -> Int64 {
+    write(SpatialTools.definitions, to: out, capacity)
+}
+
+@c(baekar_memory_tool_instructions)
+public func baekarMemoryToolInstructions(_ handle: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UInt8>?, _ capacity: Int64) -> Int64 {
+    write(SpatialTools.instructions(for: object(handle).memory), to: out, capacity)
+}
+
+/// The length of the answer, which `baekar_memory_tool_answer` then copies:
+/// asking for the length first must not run the tool twice.
+@c(baekar_memory_call_tool)
+public func baekarMemoryCallTool(_ handle: UnsafeMutableRawPointer, _ tool: UnsafePointer<UInt8>, _ arguments: UnsafePointer<UInt8>) -> Int64 {
+    let o = object(handle)
+    o.answer = SpatialTools.call(text(tool), arguments: text(arguments), on: o.memory)
+    return Int64(o.answer.utf8.count)
+}
+
+@c(baekar_memory_tool_answer)
+public func baekarMemoryToolAnswer(_ handle: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<UInt8>?, _ capacity: Int64) -> Int64 {
+    write(object(handle).answer, to: out, capacity)
 }

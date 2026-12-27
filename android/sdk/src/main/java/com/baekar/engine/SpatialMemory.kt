@@ -28,7 +28,7 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
     }
 
     /** Something left at a place. [pose] is map_from_anchor, 3 rows of 4, row by row. */
-    class Anchor(val name: String, val pose: FloatArray)
+    class Anchor(val name: String, val pose: FloatArray, val note: String = "")
 
     private val sensors = ByteBuffer.allocateDirect(12 * 8).order(ByteOrder.nativeOrder()).asDoubleBuffer()
     private val out = ByteBuffer.allocateDirect(12 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -42,6 +42,12 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
     /** Length of one map unit; null until the accelerometer has told. */
     val metresPerUnit: Double? get() = nativeMetresPerUnit(open()).takeIf { it > 0 }
 
+    /**
+     * For the system prompt of a language model. It names the items that are
+     * here now: read it anew for every question.
+     */
+    val toolInstructions: String get() = text(open(), 3, 0)
+
     /** What people left here. */
     val anchors: List<Anchor>
         get() {
@@ -51,7 +57,7 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
                 if (length < 0) return found
                 val name = ByteBuffer.allocateDirect(length + 1)
                 nativeGetAnchor(open(), found.size, name, length + 1, out)
-                found.add(Anchor(String(ByteArray(length) { name.get(it) }, Charsets.UTF_8), FloatArray(12) { out.get(it) }))
+                found.add(Anchor(String(ByteArray(length) { name.get(it) }, Charsets.UTF_8), FloatArray(12) { out.get(it) }, text(open(), 0, found.size)))
             }
         }
 
@@ -84,18 +90,35 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
      * Leaves something at a place; an anchor of the same name moves there.
      *
      * @param pose map_from_anchor, for example a camera pose from [update].
+     * @param note what to remember about it; null keeps the note it has.
      */
-    fun setAnchor(name: String, pose: FloatArray) {
+    fun setAnchor(name: String, pose: FloatArray, note: String? = null) {
         require(pose.size == 12) { "pose has 12 values" }
         out.clear()
         out.put(pose)
         val bytes = (name + "\u0000").toByteArray(Charsets.UTF_8)
         check(nativeSetAnchor(open(), direct(bytes), bytes.size, out) == 0) { "the map is still empty, or pose is not a rotation and a position" }
+        if (note != null) tell(false, name, note)
     }
 
     fun removeAnchor(name: String) {
         val bytes = (name + "\u0000").toByteArray(Charsets.UTF_8)
         nativeSetAnchor(open(), direct(bytes), bytes.size, null)
+    }
+
+    /**
+     * Runs a tool that a language model has called, and returns the answer for
+     * the model, as JSON. Give the model [toolInstructions] and
+     * [toolDefinitions] first. A call that cannot be done returns
+     * `{"error":"..."}`, which says what to do instead.
+     *
+     * Call it on the thread that calls [update].
+     *
+     * @param arguments the JSON object from the model.
+     */
+    fun callTool(name: String, arguments: String): String {
+        tell(true, name, arguments)
+        return text(open(), 1, 0)
     }
 
     /** The map as bytes, for a file. */
@@ -112,6 +135,11 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
     }
 
     private fun open(): Long = handle.also { check(it != 0L) { "this SpatialMemory is closed" } }
+    private fun tell(isTool: Boolean, name: String, value: String) {
+        val a = (name + "\u0000").toByteArray(Charsets.UTF_8)
+        val b = (value + "\u0000").toByteArray(Charsets.UTF_8)
+        nativeTell(open(), isTool, direct(a), a.size, direct(b), b.size)
+    }
     private fun direct(bytes: ByteArray): ByteBuffer = ByteBuffer.allocateDirect(bytes.size).also { it.put(bytes) }
 
     private external fun nativeCreate(map: ByteBuffer?, length: Int): Long
@@ -125,7 +153,23 @@ class SpatialMemory(map: ByteArray? = null) : AutoCloseable {
     private external fun nativeSetAnchor(handle: Long, name: ByteBuffer, length: Int, pose: java.nio.FloatBuffer?): Int
     private external fun nativeGetAnchor(handle: Long, index: Int, name: ByteBuffer?, capacity: Int, pose: java.nio.FloatBuffer): Int
 
-    private companion object {
+    private external fun nativeTell(handle: Long, isTool: Boolean, name: ByteBuffer, nameLength: Int, value: ByteBuffer, valueLength: Int): Long
+
+    companion object {
         init { System.loadLibrary("BaekARNative") }
+
+        /** The tools as a JSON array of functions, the form most runtimes take. */
+        val toolDefinitions: String by lazy { text(0, 2, 0) }
+
+        private fun text(handle: Long, what: Int, index: Int): String {
+            val length = nativeText(handle, what, index, null, 0).toInt()
+            if (length <= 0) return ""
+            val bytes = ByteBuffer.allocateDirect(length + 1)
+            nativeText(handle, what, index, bytes, length + 1)
+            return String(ByteArray(length) { bytes.get(it) }, Charsets.UTF_8)
+        }
+
+        @JvmStatic
+        private external fun nativeText(handle: Long, what: Int, index: Int, out: ByteBuffer?, capacity: Int): Long
     }
 }

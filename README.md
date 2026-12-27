@@ -93,7 +93,36 @@ let bytes = memory.map.encoded()            // [UInt8], for a file; it holds no 
 - `settings.isLearning = false` keeps the map as it is.
 - A map holds points and their descriptors, no pictures. Treat it as private all the same: it describes a room.
 
-`SpatialMemory` contains the two parts below. Use them alone when nothing has to be remembered.
+`SpatialMemory` also contains the two parts under "Without a marker". Use them alone when nothing has to be remembered.
+
+### Let a language model use the memory
+
+"Where did I leave the recipe?" `SpatialTools` gives a model on the device four tools: `describe`, `find`, `place` and `move`. BaekAR contains no model; your app brings one.
+
+```swift
+let prompt = SpatialTools.instructions(for: memory)  // system prompt; make it anew for every question
+let tools = SpatialTools.definitions                 // JSON array of functions, the form most runtimes take
+
+// When the model calls a tool, on the thread that updates `memory`:
+let answer = SpatialTools.call("find", arguments: #"{"query": "recipe"}"#, on: memory)
+// {"found":[{"name":"recipe","note":"tomato soup","where":"1.5 m away, to the left"}]}
+```
+
+- Give `answer` back to the model, and its next message to the user.
+- A call never fails. When it cannot be done, the answer is `{"error": "…"}` and says what to do instead.
+- Positions are as the user sees them. Distances need `accelerations` (see above); without them only directions are told, and `place` works only where the user looks.
+- `memory.setAnchor("recipe", at: pose, note: "tomato soup")` leaves something with a note, which `find` searches too.
+- There is no tool that deletes. Do that in your app, with `memory.removeAnchor`.
+
+With the model that is part of iOS and macOS 26, add the product `BaekARFoundationModels`:
+
+```swift
+let tools = try SpatialModelTool.all { name, arguments in
+    await tracking.call(name, arguments)  // your actor that owns `memory` runs SpatialTools.call
+}
+let session = LanguageModelSession(tools: tools, instructions: prompt)
+let answer = try await session.respond(to: "Where did I leave the recipe?").content
+```
 
 ### Without a marker
 
@@ -150,7 +179,7 @@ ar.close()
 
 `MotionTracker(context, sensorOrientation)` reads the phone's sensors; pass `motion = tracker.at(middleOfExposure, exposure)` to `process`. The [demo](android/demo/src/main/java/com/baekar/demo/MainActivity.kt) shows how to get these times from Camera2.
 
-`VisualOdometry().update(...)` follows the camera without a marker, as in Swift. `SpatialMemory(savedBytes)` remembers places: `update`, `setAnchor`, `anchors`, `save`. For real sizes, create the tracker with `withAcceleration = true` and call `ScaleEstimator().update(pose, middleOfExposure, tracker.accelerations())` for every frame.
+`VisualOdometry().update(...)` follows the camera without a marker, as in Swift. `SpatialMemory(savedBytes)` remembers places: `update`, `setAnchor`, `anchors`, `save`. For a language model, give it `memory.toolInstructions` and `SpatialMemory.toolDefinitions`, and answer its calls with `memory.callTool(name, arguments)`. For real sizes, create the tracker with `withAcceleration = true` and call `ScaleEstimator().update(pose, middleOfExposure, tracker.accelerations())` for every frame.
 
 ## Use it from C and other languages
 
@@ -174,6 +203,7 @@ ar.close()
 | Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
 | Camera motion without a marker | yes | yes | yes | yes |
 | Remembering places | yes | yes | yes | yes |
+| Tools for a language model | yes | yes | yes | yes |
 | Real sizes without a marker | no accelerometer | yes | bring readings | yes |
 | Motion sensors | AirPods as pointer | gyroscope, AirPods | bring readings | built in (`MotionTracker`) |
 | Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
@@ -185,8 +215,8 @@ CI builds all of these and runs them on Linux, a Mac and an Android emulator, wi
 
 | Library (engine with C and JNI interface) | On disk | Compressed |
 |---|---|---|
-| arm64, Embedded Swift, needs only libc | 330 KB | 176 KB |
-| x86-64, Embedded Swift, needs only libc | 445 KB | 205 KB |
+| arm64, Embedded Swift, needs only libc | 412 KB | 210 KB |
+| x86-64, Embedded Swift, needs only libc | 543 KB | 244 KB |
 | x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
 
 300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
@@ -270,12 +300,36 @@ Remembering places. The map is made in one visit and saved; the next visit start
 swift run -c release baekar-eval memory --path orbit --noise 4 --return walk --brightness 1.2 --start 3 --out report
 ```
 
+Language models with `SpatialTools`: 24 questions about the simulated room, half of them Korean, such as "레시피 어디 뒀지?" and "Move the plant half a metre to the right of the spare key". An answer counts when the user is told the right thing and the memory is right afterwards.
+
+| Model | File | Right | Asking | Placing, moving | Peak memory | Median time |
+|---|---|---|---|---|---|---|
+| Google Gemma 4 E2B, 4 bits | 2.6 GB | 21 of 24 | 16 of 17 | 5 of 7 | 4.1 GB | 3.8 s |
+| Google Gemma 4 E4B, 4 bits | 4.2 GB | 21 of 24 | 15 of 17 | 6 of 7 | 7.2 GB | 8.8 s |
+| IBM Granite 4.0 Micro (3B), 4 bits | 1.9 GB | 20 of 24 | 16 of 17 | 4 of 7 | 4.8 GB | 16.2 s |
+| IBM Granite 4.0 Nano (1B), 16 bits | 3.3 GB | 19 of 24 | 15 of 17 | 4 of 7 | 4.0 GB | 14.1 s |
+| Google FunctionGemma (270M), 8 bits | 0.3 GB | 4 of 24 | 4 of 17 | 0 of 7 | 0.8 GB | 8.2 s |
+
+- Time and memory are from llama.cpp on 4 cores of a server without a GPU. A phone has not been measured.
+- With 24 questions, a difference of one or two says little. The tools' texts were tuned with Gemma 4 E2B, on other questions.
+- FunctionGemma is made to be trained for one app, which was not done here, and llama.cpp could not read many of its calls.
+- Licenses as written in the files: Granite is Apache-2.0, Gemma says "gemma". Check them before you ship a model.
+
+```bash
+llama-server -m model.gguf --jinja --port 8080
+```
+
+```bash
+swift run -c release baekar-eval language --server http://127.0.0.1:8080 --out report
+```
+
 ## Repository map
 
 | Path | What it is |
 |---|---|
 | `Sources/BaekAR` | The public entry point, `BaekARSession` |
 | `Sources/BaekARCore`, `BaekARVision`, `BaekARInteraction` | The engine: math, tracking and pose, pinch, drag and head pointer |
+| `Sources/BaekARLanguage`, `BaekARFoundationModels` | The memory as tools for a language model; the same for Apple's model |
 | `Sources/BaekARBindings`, `include/` | C and JNI interface |
 | `Sources/BaekARRendering`, `BaekARApp` | Drawing and the demo |
 | `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG; recordings (own format, TUM RGB-D, EuRoC); benchmarks |
@@ -289,6 +343,15 @@ Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the
 ## Progress log
 
 The C++ engine has been removed; its last state is commit [`2fdd62a`](https://github.com/ShawnBaek/baekar.github.com/tree/2fdd62a), and the 2012 original is on the branch [`snapshot/2012-original`](https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original). Its milestones (Foundation to F3) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+
+### M4 Language model (2026-12-27)
+
+- `SpatialTools` in Swift, C and Kotlin: `describe`, `find`, `place` and `move` for a language model on the device, told as the user sees them. `BaekARFoundationModels` offers them to the model of iOS and macOS 26.
+- `baekar-eval language` asks a local model questions with known answers. Best: Gemma 4 E2B and E4B, 21 of 24.
+- What helped a small model most: names of the items in the system prompt, and "where the user looks" as a choice of its own. Longer instructions made it worse.
+- Anchors have notes. Maps of version 1 can still be read.
+- The arm64 library grew from 330 to 412 KB.
+- Open: speed on a phone, Apple's model on a real device, speech.
 
 ### M3 Spatial memory (2026-12-27)
 

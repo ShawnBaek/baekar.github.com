@@ -13,7 +13,7 @@ A language model on the device then reads this memory. It can answer "where did 
 
 - Works without a network, in real time on a phone. Larger research models qualify only if they can be compressed to that.
 - The report has accuracy, time per frame, memory, energy and heat over ten minutes, and size on disk. Phone numbers come from a phone.
-- Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 330 KB today. Models are separate downloads, never part of the SDK.
+- Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 412 KB today. Models are separate downloads, never part of the SDK.
 - Same Swift core on iOS, macOS, Linux and Android, with a short API and errors that say what to do.
 - `baekar-eval` compares it with the previous version on the same data.
 
@@ -27,7 +27,7 @@ A language model on the device then reads this memory. It can answer "where did 
 | **M1 Motion** | The phone's gyroscope predicts where markers move and how they blur, and bridges short occlusion (`OrientationHistory`, `CameraMotion`). AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing content by looking (`HeadPointer`). | Code done. Open: a check on a real phone and with AirPods; spatial sound |
 | **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | `VisualOdometry` with keyframes, bundle adjustment and gyroscope, and `ScaleEstimator` for metres from the accelerometer, are done and measured on KITTI. Open: turning on the spot, a hand-held phone, TUM RGB-D and EuRoC (their servers are blocked here) |
 | **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | `SpatialMemory` is done and measured on a KITTI loop. Open: a hand-held phone, places that change, refining the whole map, keyframe work off the frame's thread |
-| **M4 Language model** | The memory as text and as tools a model can call (`find`, `place`, `move`, `describe`) | |
+| **M4 Language model** | The memory as text and as tools a model can call (`find`, `place`, `move`, `describe`) | `SpatialTools` is done and measured with five models on a server's CPU (README). Open: speed, energy and heat on a phone; Apple's model on a real device; speech |
 | **M5 Learned vision** | Learned features and matching where they beat S1 on the phone; depth; hand tracking on Android and Linux | |
 | **M6 Splats** | 3D Gaussian Splatting: show a remembered place, trained or predicted on the phone | |
 
@@ -43,6 +43,8 @@ The engine does not link a runtime. It provides the tools; the app brings the mo
 |---|---|
 | iOS, macOS | Apple Foundation Models framework (part of the system, adds nothing to the app), MLX Swift, llama.cpp |
 | Android | Gemini Nano through the system, LiteRT-LM, llama.cpp |
+
+First choice after the comparison of 2026-12-27: **Gemma 4 E2B**, as good as E4B with less memory and time. **Granite 4.0** (Apache-2.0) is close behind. The owner wants models from US companies.
 
 Each model's license is checked before use. Tests use recorded maps with questions whose answers are known.
 

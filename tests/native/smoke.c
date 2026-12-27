@@ -93,6 +93,14 @@ int main(void) {
     CHECK(baekar_memory_update(m, view, FW, FH, FW, 576, 576, 320, 240, 0, NULL, pose) == BAEKAR_TRACKING);
     CHECK(fabsf(pose[3] - place[3]) < 0.02f && fabsf(pose[11] - place[11]) < 0.02f);
     char name[32];
+    CHECK(baekar_memory_set_note(m, "레시피", "soup") == 0 && baekar_memory_set_note(m, "x", "") == -1);
+    CHECK(baekar_memory_get_note(m, 0, name, sizeof name) == 4 && strcmp(name, "soup") == 0);
+    char answer[4096];
+    CHECK(baekar_tool_definitions(NULL, 0) < (int64_t)sizeof answer && baekar_tool_definitions(answer, sizeof answer) > 500);
+    CHECK(answer[0] == '[' && baekar_memory_tool_instructions(m, NULL, 0) > 100);
+    CHECK(baekar_memory_call_tool(m, "find", "{\"query\":\"soup\"}") > 0 && baekar_memory_tool_answer(m, answer, sizeof answer) > 0);
+    CHECK(strstr(answer, "레시피") && strstr(answer, "\"where\""));
+    printf("tool: %s\n", answer);
     CHECK(baekar_memory_get_anchor(m, 0, name, sizeof name, pose) == 9 && strcmp(name, "레시피") == 0);
     CHECK(fabsf(pose[3] - place[3]) < 1e-5f && baekar_memory_get_anchor(m, 1, NULL, 0, NULL) == -1);
     baekar_memory_remove_anchor(m, "레시피");

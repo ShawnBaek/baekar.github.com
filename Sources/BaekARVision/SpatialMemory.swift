@@ -42,6 +42,8 @@ public final class SpatialMemory {
     }
 
     public private(set) var map: SpatialMap
+    /// What the last `update` returned.
+    public private(set) var place: Place
     private let settings: Settings
     private let odometry: VisualOdometry
     private var recognizer = PlaceRecognizer()
@@ -68,6 +70,7 @@ public final class SpatialMemory {
 
     public init(map: SpatialMap = SpatialMap(), settings: Settings = Settings()) {
         self.map = map
+        place = Place(state: map.isEmpty ? .starting : .searching)
         self.settings = settings
         odometry = VisualOdometry(settings: settings.odometry)
         recognizer.settings.minimumInliers = settings.minimumMatches
@@ -80,6 +83,11 @@ public final class SpatialMemory {
     ///     real sizes (`map.metresPerUnit`) and knows which way is down.
     public func update(_ gray: GrayImage, camera: Intrinsics, motion: CameraMotion? = nil,
                        time: Double = 0, accelerations: [AccelerationReading] = []) -> Place {
+        place = follow(gray, camera, motion, time, accelerations)
+        return place
+    }
+
+    private func follow(_ gray: GrayImage, _ camera: Intrinsics, _ motion: CameraMotion?, _ time: Double, _ accelerations: [AccelerationReading]) -> Place {
         let position = odometry.update(gray, camera: camera, motion: motion)
         for a in accelerations { scale.add(acceleration: a.value, at: a.time) }
         if !accelerations.isEmpty { scale.update(position.pose, at: time) }
@@ -103,12 +111,14 @@ public final class SpatialMemory {
         return place
     }
 
-    /// Leaves something at a place; an anchor of the same name moves there.
-    public func setAnchor(_ name: String, at pose: Pose) {
+    /// Leaves something at a place; an anchor of the same name moves there, and
+    /// keeps its note unless there is a new one.
+    public func setAnchor(_ name: String, at pose: Pose, note: String? = nil) {
         guard !map.isEmpty else { return }
+        let note = note ?? map.anchors.first { sameText($0.name, name) }?.note ?? ""
         removeAnchor(name)
         let k = map.keyframes.indices.min { (map.keyframes[$0].center - pose.t).length < (map.keyframes[$1].center - pose.t).length }!
-        map.anchors.append(SpatialMap.Anchor(name: name, pose: pose, keyframe: k))
+        map.anchors.append(SpatialMap.Anchor(name: name, pose: pose, note: note, keyframe: k))
     }
 
     public func removeAnchor(_ name: String) { map.anchors.removeAll { sameText($0.name, name) } }

@@ -109,6 +109,32 @@ final class BindingsTests: XCTestCase {
             XCTAssertNotEqual(again, 0)
             XCTAssertEqual(update(again, room).0, 1)
             XCTAssertEqual(jniMemoryGetAnchor(env, nil, again, 0, nil, 0, nil), 4)
+            // A note, and a tool as a language model calls it.
+            func tell(_ isTool: UInt8, _ name: String, _ value: String) -> Int64 {
+                var a = Array(name.utf8) + [0], b = Array(value.utf8) + [0]
+                return a.withUnsafeMutableBytes { a in
+                    b.withUnsafeMutableBytes { b in
+                        var p = Buffer(address: a.baseAddress!, capacity: Int64(a.count)), q = Buffer(address: b.baseAddress!, capacity: Int64(b.count))
+                        return jniMemoryTell(env, nil, again, isTool, &p, Int32(a.count), &q, Int32(b.count))
+                    }
+                }
+            }
+            func text(_ what: Int32) -> String {
+                var bytes = [UInt8](repeating: 1, count: Int(jniMemoryText(env, nil, again, what, 0, nil, 0)) + 1)
+                let count = Int32(bytes.count)
+                bytes.withUnsafeMutableBytes { b in
+                    var out = Buffer(address: b.baseAddress!, capacity: Int64(count))
+                    _ = jniMemoryText(env, nil, again, what, 0, &out, count)
+                }
+                XCTAssertEqual(bytes.last, 0)
+                return String(decoding: bytes.dropLast(), as: UTF8.self)
+            }
+            XCTAssertEqual(tell(0, "door", "문은 잠겨 있음"), 0)
+            XCTAssertEqual(tell(0, "window", ""), -1)
+            XCTAssertEqual(text(0), "문은 잠겨 있음")
+            XCTAssertGreaterThan(tell(1, "find", #"{"query":"door"}"#), 0)
+            XCTAssertTrue(text(1).contains("문은 잠겨 있음"), text(1))
+            XCTAssertTrue(text(2).hasPrefix("[{"))
             jniMemoryDestroy(env, nil, memory)
             jniMemoryDestroy(env, nil, again)
         }

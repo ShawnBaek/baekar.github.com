@@ -8,10 +8,20 @@ public struct SpatialMap: Sendable {
         public var name: String
         /// map_from_anchor.
         public var pose: Pose
+        /// Whatever people want to remember about it. May be empty.
+        public var note: String
         /// The camera position it belongs to.
         var keyframe: Int
 
-        public static func == (a: Anchor, b: Anchor) -> Bool { sameText(a.name, b.name) && a.pose == b.pose && a.keyframe == b.keyframe }
+        public init(name: String, pose: Pose, note: String = "") { self.init(name: name, pose: pose, note: note, keyframe: 0) }
+        init(name: String, pose: Pose, note: String, keyframe: Int) {
+            self.name = name
+            self.pose = pose
+            self.note = note
+            self.keyframe = keyframe
+        }
+
+        public static func == (a: Anchor, b: Anchor) -> Bool { sameText(a.name, b.name) && sameText(a.note, b.note) && a.pose == b.pose && a.keyframe == b.keyframe }
     }
 
     struct Landmark: Sendable {
@@ -52,7 +62,7 @@ public struct SpatialMap: Sendable {
             PoseGraph.Edge(from: l.from + base, to: l.to + base, relation: Similarity(s: l.relation.s, r: l.relation.r, t: l.relation.t * by.s))
         }
         anchors += other.anchors.map {
-            Anchor(name: $0.name, pose: Pose(by.r * $0.pose.r, by.apply($0.pose.t)), keyframe: $0.keyframe + base)
+            Anchor(name: $0.name, pose: Pose(by.r * $0.pose.r, by.apply($0.pose.t)), note: $0.note, keyframe: $0.keyframe + base)
         }
         if metresPerUnit == nil { metresPerUnit = other.metresPerUnit.map { $0 / by.s } }
         if down == nil { down = other.down.map { by.r * $0 } }
@@ -98,7 +108,7 @@ public struct SpatialMapError: Error, Sendable {
 }
 
 extension SpatialMap {
-    private static let magic: [UInt8] = [0x42, 0x4B, 0x4D, 0x41, 0x50, 0x01]  // "BKMAP", version 1
+    private static let magic: [UInt8] = [0x42, 0x4B, 0x4D, 0x41, 0x50, 0x02]  // "BKMAP", version 2: anchors have notes
 
     /// The map as bytes, about 0.1 KB per point. Little-endian: magic, sizes,
     /// keyframes, landmarks, links, anchors, then a checksum.
@@ -129,6 +139,9 @@ extension SpatialMap {
             out.add(a.pose.r.rotationVectorAnyAngle)
             out.add(a.pose.t)
             out.add(UInt32(a.keyframe))
+            let note = [UInt8](a.note.utf8)
+            out.add(UInt32(note.count))
+            out.bytes += note
         }
         out.add(checksum(out.bytes[...]))
         return out.bytes
@@ -137,15 +150,15 @@ extension SpatialMap {
     /// Reads what `encoded()` wrote. Damaged files are refused, never trusted.
     public init(encoded bytes: [UInt8]) throws(SpatialMapError) {
         guard bytes.count >= 6, bytes[..<5].elementsEqual(Self.magic[..<5]) else { throw SpatialMapError(reason: .notAMap) }
-        guard bytes[5] == Self.magic[5] else { throw SpatialMapError(reason: .unknownVersion) }
+        guard bytes[5] == 1 || bytes[5] == Self.magic[5] else { throw SpatialMapError(reason: .unknownVersion) }
         var tail = ByteReader(bytes: bytes, position: max(6, bytes.count - 4))
         guard bytes.count >= 42, tail.word() == checksum(bytes[..<(bytes.count - 4)]) else { throw SpatialMapError(reason: .damaged) }
         var data = ByteReader(bytes: bytes, position: 6)
-        guard let map = SpatialMap(&data) else { throw SpatialMapError(reason: .damaged) }
+        guard let map = SpatialMap(&data, hasNotes: bytes[5] > 1) else { throw SpatialMapError(reason: .damaged) }
         self = map
     }
 
-    private init?(_ data: inout ByteReader) {
+    private init?(_ data: inout ByteReader, hasNotes: Bool) {
         guard let keyframes = data.count(24), let landmarks = data.count(21), let links = data.count(36), let anchors = data.count(32),
               let metres = data.number(), let down = data.vector() else { return nil }
         metresPerUnit = metres > 0 ? metres : nil
@@ -173,7 +186,12 @@ extension SpatialMap {
         for _ in 0..<anchors {
             guard let length = data.word(), let name = data.text(Int(length)), let r = data.vector(), let t = data.vector(),
                   let k = data.word(), k < UInt32(keyframes) else { return nil }
-            self.anchors.append(Anchor(name: name, pose: Pose(Mat3(rotationVector: r), t), keyframe: Int(k)))
+            var note = ""
+            if hasNotes {
+                guard let length = data.word(), let text = data.text(Int(length)) else { return nil }
+                note = text
+            }
+            self.anchors.append(Anchor(name: name, pose: Pose(Mat3(rotationVector: r), t), note: note, keyframe: Int(k)))
         }
         guard data.left == 4 else { return nil }
     }

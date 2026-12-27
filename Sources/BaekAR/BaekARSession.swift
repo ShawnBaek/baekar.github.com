@@ -8,6 +8,7 @@
 
 @_exported import BaekARCore
 @_exported import BaekARInteraction
+@_exported import BaekARLanguage
 @_exported import BaekARVision
 
 /// A marker found in one frame.

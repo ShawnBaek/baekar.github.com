@@ -155,3 +155,30 @@ public func jniMemoryGetAnchor(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handl
     return baekarMemoryGetAnchor(memory, index, address(env, name, bytes: Int(capacity))?.assumingMemoryBound(to: UInt8.self), capacity,
                                  address(env, pose, bytes: 12 * 4, elementSize: 4)?.assumingMemoryBound(to: Float.self))
 }
+
+/// `what`: 0 the note of anchor `index`, 1 the last tool's answer, 2 the
+/// definitions of the tools, 3 the instructions. The definitions need no handle.
+@c(Java_com_baekar_engine_SpatialMemory_nativeText)
+public func jniMemoryText(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ what: Int32, _ index: Int32,
+                          _ out: UnsafeRawPointer?, _ capacity: Int32) -> Int64 {
+    let bytes = address(env, out, bytes: Int(capacity))?.assumingMemoryBound(to: UInt8.self)
+    if what == 2 { return baekarToolDefinitions(bytes, Int64(capacity)) }
+    guard let memory = pointer(handle) else { return -1 }
+    switch what {
+    case 0: return baekarMemoryGetNote(memory, index, bytes, Int64(capacity))
+    case 1: return baekarMemoryToolAnswer(memory, bytes, Int64(capacity))
+    case 3: return baekarMemoryToolInstructions(memory, bytes, Int64(capacity))
+    default: return -1
+    }
+}
+
+/// Both texts end with a zero. Sets the note of an anchor, or calls a tool and
+/// returns the length of its answer. -1 for bad input.
+@c(Java_com_baekar_engine_SpatialMemory_nativeTell)
+public func jniMemoryTell(_ env: JNIEnv, _ type: UnsafeRawPointer?, _ handle: Int64, _ isTool: UInt8, _ name: UnsafeRawPointer?, _ nameLength: Int32,
+                          _ value: UnsafeRawPointer?, _ valueLength: Int32) -> Int64 {
+    guard let memory = pointer(handle), nameLength > 0, valueLength > 0,
+          let a = address(env, name, bytes: Int(nameLength))?.assumingMemoryBound(to: UInt8.self), a[Int(nameLength) - 1] == 0,
+          let b = address(env, value, bytes: Int(valueLength))?.assumingMemoryBound(to: UInt8.self), b[Int(valueLength) - 1] == 0 else { return -1 }
+    return isTool != 0 ? baekarMemoryCallTool(memory, a, b) : Int64(baekarMemorySetNote(memory, a, b))
+}

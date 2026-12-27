@@ -101,6 +101,24 @@ void baekar_memory_remove_anchor(void *memory, const char *name);
 /* The anchors are numbered from 0. Returns the length of the name in bytes, or
  * -1 when there is no such anchor. `name` and `pose` may be NULL. */
 int32_t baekar_memory_get_anchor(void *memory, int32_t index, char *name, int32_t capacity, float pose[12]);
+/* A note about an anchor. Setting returns 0, or -1 when there is no such anchor.
+ *
+ * All functions below that write text return its length in bytes, write as much
+ * as fits, and end it with a zero. Call them with NULL and 0 to ask for the
+ * length; the text needs one byte more. */
+int32_t baekar_memory_set_note(void *memory, const char *name, const char *note);
+int64_t baekar_memory_get_note(void *memory, int32_t index, char *out, int64_t capacity);
+
+/* For a language model on the device. Give it the instructions as its system
+ * prompt and the definitions (a JSON array of functions) as its tools. When it
+ * calls one, pass the name and the JSON arguments on, copy the answer, and give
+ * it back to the model. A tool never fails: the answer then says what to do. */
+int64_t baekar_tool_definitions(char *out, int64_t capacity);
+/* They name the items that are here now: ask anew for every question. */
+int64_t baekar_memory_tool_instructions(void *memory, char *out, int64_t capacity);
+/* Runs the tool once and returns the length of its answer. */
+int64_t baekar_memory_call_tool(void *memory, const char *tool, const char *arguments);
+int64_t baekar_memory_tool_answer(void *memory, char *out, int64_t capacity);
 
 #ifdef __cplusplus
 }

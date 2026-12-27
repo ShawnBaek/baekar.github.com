@@ -14,6 +14,7 @@ Usage:
   baekar-eval odometry [DIR | --path orbit|walk|wall] [--frames N] [--noise SIGMA] [--no-motion] --out DIR
   baekar-eval memory [DIR | --path orbit|walk|wall] [--map FILE] [--save FILE] [--frames N] [--noise SIGMA]
               [--return DIR|PATH [--brightness FACTOR] [--start SECONDS]] [--no-motion] --out DIR
+  baekar-eval language --server http://127.0.0.1:PORT [--practice] --out DIR
   baekar-eval trajectory --estimate FILE --reference FILE [--sim3] [--max-diff SECONDS] [--delta N] --out DIR
   baekar-eval dataset DIR [--marker IMAGE ...]
 
@@ -181,6 +182,31 @@ func runMemory(_ arguments: [String]) throws {
     if let file = a.values["--save"]?.last { try Data(bytes).write(to: URL(fileURLWithPath: file)) }
 }
 
+func runLanguage(_ arguments: [String]) throws {
+    let a = try Arguments(arguments, options: ["--server", "--out"], flags: ["--practice"]), out = try a.one("--out")
+    func f(_ x: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", x) }
+    guard let server = URL(string: try a.one("--server")) else { throw UsageError(description: "--server is not a URL") }
+    // Not `print`: a model can be slow, and every answer should show at once.
+    func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+    var lines = ["| | Kind | Question | Answer | s |", "|---|---|---|---|---|"], details: [String] = []
+    let b = try LanguageBenchmark.run(server: server, questions: a.flags.contains("--practice") ? LanguageBenchmark.practice : LanguageBenchmark.exam) { o in
+        let mark = o.isRight ? "ok" : o.isSilent ? "SILENT" : "WRONG"
+        say("\(mark) [\(o.kind)] \(o.question)\n     \(o.answer.replacingOccurrences(of: "\n", with: " "))  (\(f(o.seconds, 1)) s)")
+        if !o.isRight { for c in o.calls { say("     \(c)") } }
+        lines.append("| \(mark) | \(o.kind) | \(o.question) | \(o.answer.replacingOccurrences(of: "\n", with: " ")) | \(f(o.seconds, 1)) |")
+        details.append("- \(o.question)\n" + o.calls.map { "  - `\($0)`\n" }.joined())
+    }
+    var kinds: [String] = []
+    for o in b.outcomes where !kinds.contains(o.kind) { kinds.append(o.kind) }
+    let parts = kinds.map { k in "\(k) \(b.outcomes.count { $0.kind == k && $0.isRight })/\(b.outcomes.count { $0.kind == k })" }
+    let summary = "right: \(b.right) of \(b.outcomes.count) (\(parts.joined(separator: ", "))); \(b.outcomes.count { $0.isSilent }) more did the right thing without a word"
+    let times = "time per question: \(ErrorStats(b.outcomes.map { $0.seconds }).description(unit: "s"))"
+    print(summary + "\n" + times)
+    try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    try (["# Language benchmark", "", summary, "", times, ""] + lines + ["", "## Tool calls", ""] + details).joined(separator: "\n")
+        .write(toFile: out + "/report.md", atomically: true, encoding: .utf8)
+}
+
 func runTrajectory(_ arguments: [String]) throws {
     let a = try Arguments(arguments, options: ["--estimate", "--reference", "--max-diff", "--delta", "--out"], flags: ["--sim3"])
     let reference = try TUMTrajectory.read(try a.one("--reference"))
@@ -218,6 +244,7 @@ do {
     case "markers": try runMarkers(Array(arguments.dropFirst()))
     case "odometry": try runOdometry(Array(arguments.dropFirst()))
     case "memory": try runMemory(Array(arguments.dropFirst()))
+    case "language": try runLanguage(Array(arguments.dropFirst()))
     case "trajectory": try runTrajectory(Array(arguments.dropFirst()))
     case "dataset": try runDataset(Array(arguments.dropFirst()))
     case "--help", "-h": print(usage, terminator: "")

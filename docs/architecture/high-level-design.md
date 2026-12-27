@@ -9,6 +9,7 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 - Track several markers at once: outline in pixels and 6-DoF pose.
 - Follow the camera through an unknown place, without a marker, in metres when there is an accelerometer.
 - Remember a place, find the camera in it on another day, and keep what was left there.
+- Let a language model on the device answer where things are, and place and move them.
 - Keep markers through fast turns, motion blur and short occlusion, when motion sensors are available.
 - Recover on its own after a marker was covered or left the view.
 - Pick and drag content by pinching, by looking and pinching, or with a mouse or finger.
@@ -21,7 +22,7 @@ Given a live camera and a few reference pictures ("markers"), find each picture 
 | Latency | Under 33 ms per frame, to keep up with 30 fps | 2.5 ms median with 1 marker; at most 14 ms with 10 (Linux, synthetic camera) |
 | Accuracy | Under 1 px, without drift | 0.05 px median with 1 marker, 0.16 px with 10 (synthetic camera) |
 | Privacy and availability | Works offline; no image leaves the device | No network code at all |
-| Size | Android library at most 1 MB | 330 KB |
+| Size | Android library at most 1 MB | 412 KB |
 | Portability | One engine for iOS, macOS, Linux and Android | Yes |
 
 Real cameras and phones have not been measured yet.
@@ -45,6 +46,8 @@ flowchart TB
         memory["SpatialMemory<br/>where in the known world is the camera?"]
         memory --> odometry & scale
         odometry["VisualOdometry<br/>where is the camera, without a marker?"]
+        tools["SpatialTools<br/>what may a language model ask and change?"]
+        tools --> memory
         scale["ScaleEstimator<br/>how many metres is one unit?"]
         odometry --> scale
         pose["PlanarPoseEstimator<br/>where are they in 3D?"]
@@ -54,7 +57,7 @@ flowchart TB
     demo --> session
     android --> bindings
     session --> tracker & pose & interaction
-    bindings --> tracker & pose & odometry & scale & memory
+    bindings --> tracker & pose & odometry & scale & memory & tools
     engine --> core
 ```
 
@@ -70,6 +73,8 @@ flowchart TB
 | `MarkerTracker` | Image to marker outlines, over time | 3D |
 | `VisualOdometry` | Images to the camera's path and a few hundred points, in a world of its own | Markers, content |
 | `SpatialMemory` | Coordinate remembering: follow with odometry, learn, recognize, correct | How a place is saved to disk, what anchors mean |
+| `SpatialTools` | A language model's tool call to a change of the memory and an answer in words | The model, its runtime, how a place is recognized |
+| `SpatialModelTool` | Offer the same tools to Apple's Foundation Models | What the tools do |
 | `SpatialMap` | Hold points, keyframes and anchors; turn them into bytes and back | How they were found |
 | `PlaceRecognizer` | One picture to a camera position in a map, or nothing | Time, odometry |
 | `PoseGraph` | Spread the error of a closed loop over the path | Points, pictures |
@@ -120,11 +125,14 @@ The renderer draws the frame a result was computed from, never a newer one. The 
 | Odometry improves only the last seven keyframes | Improve the whole path | Constant time per frame on a phone | Small errors add up along the path, until `SpatialMemory` recognizes a place |
 | Recognize through an index of the descriptors themselves | A trained vocabulary (bag of words) or a neural network | Nothing to train or ship; the hits are already pairs of points | More memory per point; changes of light and viewpoint are limited to what the descriptors bear |
 | What was seen before the place is recognized waits in a separate sketch | Start a second map at once | One map with one set of coordinates | Until then there is no pose |
+| The model calls tools; the engine contains no model | Link a runtime such as llama.cpp | Every app and platform picks its own model, and the engine stays small | The app writes the loop between model and tools |
+| Tools speak of left, right and metres from the user | Coordinates | Small models cannot do geometry, and people do not ask for coordinates | An answer is out of date when the user has turned |
+| The system prompt names the items | Let the model look them up | Small models otherwise ask "which recipe?" instead of looking | A prompt that changes, at most 50 names |
 | Correct the path, move points along (pose graph) | Adjust all points and cameras together | Milliseconds instead of seconds | Points are not as exact as they could be |
 | Drop old frames, keep the newest | Queue every frame | A queue grows when tracking is slower than the camera, and the delay with it | Not every frame is analysed live. Replay and benchmarks process all of them. |
 | The app supplies frames and hand joints | The engine opens the camera | Same engine on every platform, and tests need no camera | The app writes a few more lines |
 | One result object per frame | Separate callbacks for tracking, hands and touch | Parts of different frames can never be mixed | Everything waits for the slowest part |
-| Own vision code | OpenCV | 330 KB, one language, no license or packaging trouble | We write, test and maintain it |
+| Own vision code | OpenCV | 412 KB, one language, no license or packaging trouble | We write, test and maintain it |
 | Library inside the app | Tracking on a server | No network delay, works offline, private | Limited by the phone's speed and battery |
 
 ## 5. What fails, and what happens then
@@ -137,6 +145,8 @@ The renderer draws the frame a result was computed from, never a newer one. The 
 | Marker covered or out of view | Reported as not found; searched for at once, then every third frame |
 | Odometry sees too few known points | `.lost`; the next frame starts a new, unrelated world. `SpatialMemory` looks for the place in every frame and goes on in the old map |
 | A place looks like another | At least 25 points spread over the picture must agree on one position, and with fewer than 60 the next keyframe must confirm it |
+| A model sends a wrong call | An answer that says what to do instead; nothing changes |
+| A model asks while the place is unknown | Names, notes and neighbours still; `place` and `move` ask to look around |
 | Saved map damaged | An error that says so; every number in the file is checked |
 | Movement does not tell the scale within 5 % | No estimate, instead of a wrong one |
 | Camera only turns, before odometry has started | It keeps waiting: without sideways movement there is no depth |

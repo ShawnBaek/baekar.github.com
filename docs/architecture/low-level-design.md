@@ -141,9 +141,19 @@ stateDiagram-v2
 
 `PoseGraph` has seven unknowns per keyframe: turn, shift, size. Keyframes are linked mostly to their neighbours, so an envelope Cholesky solver keeps the cost nearly proportional to their number.
 
-**File** (`SpatialMap.encoded()`, little-endian): `BKMAP`, version, four counts, metres per unit, down, keyframes (24 bytes each), points (21 bytes and 32 per look), links, anchors, FNV-1a checksum.
+**File** (`SpatialMap.encoded()`, little-endian): `BKMAP`, version, four counts, metres per unit, down, keyframes (24 bytes each), points (21 bytes and 32 per look), links, anchors (with a note since version 2; version 1 is still read), FNV-1a checksum.
 
-## 6. Threads
+## 6. `SpatialTools.call`, step by step
+
+1. **Read** the arguments with `JSONValue`, a small JSON reader without Foundation. Texts that are empty or `"null"` count as missing, and `"0.5"` as a number: small models write both.
+2. **Take the user's view** from `memory.place`: eye, gaze, and left, right and up levelled by gravity.
+3. **Find the item.** The best kind of match wins: same name, one name inside the other ("레시피를" contains "레시피"), a word of the name, the note, a word of the note. `move` accepts matches of the name only, and only one.
+4. **Find the position** (`place`, `move`): the known points around the middle of the picture tell how far away the surface is that the user looks at. Other positions are a direction and metres from the user or an item. From an item, `in_front` is on the user's side.
+5. **Answer** in words, with the neighbour if one is within a metre. When nothing matches, the answer lists what there is: the model knows that 우산 is an umbrella, the engine does not.
+
+`BaekAREvaluation.LanguageBenchmark` asks a model questions about the simulated room. `practice` is for improving the texts, `exam` for the score.
+
+## 7. Threads
 
 | Thread | Work | Shared state |
 |---|---|---|
@@ -156,7 +166,7 @@ stateDiagram-v2
 
 `BaekARSession` itself has no lock. It belongs to one thread at a time, and the caller chooses which.
 
-## 7. Interfaces
+## 8. Interfaces
 
 **Swift**
 
@@ -166,9 +176,9 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
             hand: HandLandmarks? = nil, gaze: Point2? = nil, press: Point2? = nil) -> FrameResult
 ```
 
-**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`) and memory (`baekar_memory_*`), not dragging.
+**C** ([`include/baekar.h`](../../include/baekar.h)): `create`, `add_marker`, `start`, `process`, `destroy` on an opaque handle. `process` writes 21 floats per marker into the caller's buffer, so a frame needs no object conversion. Motion goes in as 12 numbers, so each platform can use its own sensor fusion. The JNI functions and the Kotlin class `BaekAR` wrap the same calls. This interface has tracking, pose and odometry (`baekar_odometry_*`) and memory (`baekar_memory_*`) with its tools (`baekar_memory_call_tool`), not dragging.
 
-## 8. Errors
+## 9. Errors
 
 | Kind | Example | Handling |
 |---|---|---|
@@ -177,7 +187,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | Bad input from outside | Damaged PNG, dataset path that leaves its folder | Thrown by the reader before the engine sees it |
 | Misuse from C | Bad stride, `process` before `start` | Return value -1 |
 
-## 9. Patterns
+## 10. Patterns
 
 | Pattern | Where | Why here |
 |---|---|---|
@@ -188,7 +198,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 | State machine | `MarkerObservation.Mode`, `PinchGesture` | Pinch starts at 0.25 palm lengths and ends at 0.40, so it does not flicker |
 | Command list | `DrawCommand` | Two renderers draw the same thing; Linux checks what the Mac shows |
 
-## 10. Tests
+## 11. Tests
 
 - Synthetic camera with known truth: accuracy, recovery, ten markers, fast turns with blur, occlusion.
 - Synthetic room with known truth: three paths, turning on the spot, loss and restart. Two visits to it, with other light and other ways. KITTI by hand, because its license does not allow a copy here.
@@ -196,7 +206,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - CI on Linux, macOS and an Android emulator.
 - Not covered: real cameras and motion sensors, energy use, heat.
 
-## 11. Known weak points
+## 12. Known weak points
 
 - `BaekARSession` and `NativeEngine` (in the bindings) both turn outlines into poses. Dragging on Android would be the moment to share that code.
 - Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
@@ -205,6 +215,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - The scale of odometry drifts a little along the path, and `ScaleEstimator` reports only the recent one. It trusts that frames and readings share a clock; it does not measure the delay.
 - Neither odometry nor `SpatialMemory` is connected to `BaekARSession`.
 - `SpatialMemory` does the work of a keyframe within the frame, about ten times the time of others. Run it in a `LatestFrameWorker`.
+- `SpatialTools` knows no time ("what did I leave yesterday?") and no undo. Only ASCII letters are compared without regard to case.
 - A map only grows. Points that are gone, such as moved furniture, stay, and a place seen from new directions is stored again.
 - A place is recognized from roughly the directions it was seen from. The way back along a corridor is a new place until both ways meet.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.

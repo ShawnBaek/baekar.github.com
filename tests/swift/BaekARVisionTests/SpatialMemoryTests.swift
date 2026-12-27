@@ -118,9 +118,15 @@ final class SpatialMemoryTests: XCTestCase {
         for (p, q) in zip(x!, y!) { XCTAssertEqual(p, q, accuracy: 1e-9) }
     }
 
+    private func checksum(_ bytes: [UInt8]) -> [UInt8] {
+        var h: UInt32 = 2_166_136_261
+        for v in bytes { h = (h ^ UInt32(v)) &* 16_777_619 }
+        return ([0, 8, 16, 24] as [UInt32]).map { UInt8(truncatingIfNeeded: h >> $0) }
+    }
+
     func testDamagedFilesAreRefused() throws {
         var (map, _) = (try learned(.wall, frames: 60).memory.map, 0)
-        map.anchors = [.init(name: "x", pose: Pose(), keyframe: 0)]
+        map.anchors = [.init(name: "x", pose: Pose(), note: "n", keyframe: 0)]
         let bytes = map.encoded()
         XCTAssertEqual(try SpatialMap(encoded: bytes).encoded().count, bytes.count)
         func reason(_ b: [UInt8]) -> SpatialMapError.Reason? {
@@ -130,6 +136,11 @@ final class SpatialMemoryTests: XCTestCase {
         XCTAssertEqual(reason([1, 2, 3, 4, 5, 6, 7, 8]), .notAMap)
         XCTAssertEqual(reason(Array(bytes.prefix(6))), .damaged)
         XCTAssertEqual(reason(Array(bytes.dropLast())), .damaged)
+        // Version 1 had no notes: the last anchor ends without one.
+        var older = Array(bytes.dropLast(4 + 5))
+        older[5] = 1
+        older += checksum(older)
+        XCTAssertEqual(try SpatialMap(encoded: older).anchors.map { $0.note }, [""])
         var newer = bytes
         newer[5] = 9
         XCTAssertEqual(reason(newer), .unknownVersion)
@@ -138,9 +149,7 @@ final class SpatialMemoryTests: XCTestCase {
         for _ in 0..<60 {
             var b = Array(bytes.dropLast(4))
             for _ in 0..<3 { b[random.below(2) == 0 ? 6 + random.below(60) : 6 + random.below(b.count - 6)] = UInt8(random.below(256)) }
-            var h: UInt32 = 2_166_136_261
-            for v in b { h = (h ^ UInt32(v)) &* 16_777_619 }
-            for shift in [0, 8, 16, 24] as [UInt32] { b.append(UInt8(truncatingIfNeeded: h >> shift)) }
+            b += checksum(b)
             if let m = try? SpatialMap(encoded: b) {
                 _ = SpatialMemory(map: m).update(SyntheticRoomSource(path: .wall).next()!.image.gray, camera: visitCamera)
             }
