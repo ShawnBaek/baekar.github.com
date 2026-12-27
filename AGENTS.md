@@ -1,0 +1,43 @@
+# Guide for coding agents
+
+BaekAR is an offline AR engine in Swift 6.4: marker images in, 3D poses out. `README.md` has the API, the coordinate conventions and the repository map.
+
+## Commands
+
+```sh
+swift build -c release
+swift test -c release -Xswiftc -enable-testing --parallel     # all tests, macOS and Linux
+swift test -c release -Xswiftc -enable-testing --filter BaekARVisionTests
+swift run -c release BaekARApp --headless --simulate --frames 60 --screenshot demo.png   # look at demo.png
+swift run -c release baekar-eval markers --marker assets/marker/baekar.png --out report  # accuracy and speed
+scripts/build_native.sh linux out && clang -Iinclude tests/native/smoke.c -o smoke -Lout -lBaekARNative -lm -Wl,-rpath,$PWD/out && ./smoke
+scripts/make_app.sh          # macOS: dist/BaekAR.app
+scripts/build_android.sh     # AAR and demo; needs the Android SDK, the NDK and Gradle
+```
+
+Test in release mode; debug builds of the tracker are many times slower.
+
+## Rules
+
+- No third-party dependency in anything the package builds.
+- `BaekARCore`, `BaekARVision` and `BaekARBindings` must also compile as Embedded Swift: no Foundation, no key paths, no `any` or `as?`. `scripts/build_native.sh linux out` checks it.
+- Apple frameworks only inside `#if os(macOS)`, or `#if canImport(ARKit) && os(iOS)`. The package must build on Linux.
+- Swift 6 language mode. Use value types and `Sendable`; explain every `@unchecked Sendable`.
+- Everything runs offline. Do not add network access.
+- Error messages say what went wrong and what to do instead.
+- A change to tracking needs a `baekar-eval markers` run before and after, with one marker and with the ten in `MarkerTrackerTests.ten`. Do not loosen a test limit to make it pass.
+- `include/baekar.h`, `Sources/BaekARBindings` and `android/sdk` describe the same interface. Change them together.
+- Convert ARKit poses with `Pose.fromARKit`. ARKit's y and z point the other way.
+- Keep Korean comments in `legacy/`.
+
+## Where to change what
+
+| Task | Start in |
+|---|---|
+| Public API | `Sources/BaekAR/BaekARSession.swift` |
+| Detection, tracking | `Sources/BaekARVision/MarkerTracker.swift`, `MarkerMatcher.swift`, `Features.swift`, `OpticalFlow.swift` |
+| Pose | `Sources/BaekARVision/PlanarPose.swift` |
+| What is drawn | `Sources/BaekARRendering/Overlay.swift` (both renderers use it) |
+| Mac window, camera, hand, window capture | `Sources/BaekARApp/macOS` |
+| Android | `Sources/BaekARBindings/JNI.swift`, `android/` |
+| Plans | `docs/roadmap.md` |

@@ -169,8 +169,8 @@ private final class WindowApp: NSObject, NSApplicationDelegate, MTKViewDelegate 
     }
 
     private func use(_ id: String) {
-        camera?.use(id) { message in
-            Task { @MainActor [weak self] in self?.alert("The camera could not be started", message) }
+        camera?.use(id) { [weak self] message in
+            Task { @MainActor in self?.alert("The camera could not be started", message) }
         }
     }
 

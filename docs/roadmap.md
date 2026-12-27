@@ -1,6 +1,50 @@
 # BaekAR roadmap
 
-The foundation refactoring (stages 1–7) is merged. This roadmap covers what comes next: three groundwork PRs, a hand-tracking PR, and one large PR per year for the markerless AR catch-up (2013–2026).
+**Goal:** an AR engine of our own, in Swift, that remembers places and can be used by a language model, all on the device and offline.
+
+Two lines of work lead there:
+
+1. **Spatial memory.** Map a place once, recognize it on return and find the content that was left there. No server and no account.
+2. **Real windows in space, moved by hand.** The 2012 thesis idea, with today's hand tracking.
+
+A language model on the device then reads this memory. It can answer "where did I leave the recipe?" or place content on request.
+
+## What every milestone must meet
+
+- Works without a network, in real time on a phone. Larger research models qualify only if they can be compressed to that.
+- The report has accuracy, time per frame, memory, energy and heat over ten minutes, and size on disk. Phone numbers come from a phone.
+- Engine library for arm64 (Embedded Swift): **at most 1 MB** with mapping, 133 KB today. Models are separate downloads, never part of the SDK.
+- Same Swift core on iOS, macOS, Linux and Android, with a short API and errors that say what to do.
+- The previous engine stays available for comparison.
+
+## Milestones
+
+| | Scope | Status |
+|---|---|---|
+| **S1 Swift engine** | Marker tracking, planar pose, pinch and drag, datasets, evaluation. No OpenCV, no Foundation in the engine. | Done |
+| **S2 Platforms** | One demo for macOS and Linux; C, JNI and Kotlin interface; Embedded Swift library for Android | Code done. Open: a check on a real Mac, iPhone and Android phone |
+| **S3 Retire C++** | Port what only C++ has and is still needed: Core ML models, TUM RGB-D and EuRoC readers. Then remove `src/`, `apps/` and `legacy/` (2012 original: branch `snapshot/2012-original`). | After the Mac check, with the owner's approval |
+| **M1 Motion** | `MotionSample` input. The phone's gyroscope predicts where markers move and bridges fast motion and short occlusion. AirPods (`CMHeadphoneMotionManager`) give the head's direction for choosing a window by looking, and for spatial sound. | Next |
+| **M2 Odometry** | Camera motion without a marker, from features and IMU (Y2013 to Y2017 below) | |
+| **M3 Spatial memory** | Keyframe map stored as a point cloud with descriptors, relocalization, loop closure, anchors that persist | |
+| **M4 Language model** | The memory as text and as tools a model can call (`find`, `place`, `move`, `describe`) | |
+| **M5 Learned vision** | Learned features and matching where they beat S1 on the phone; depth; hand tracking on Android and Linux | |
+| **M6 Splats** | 3D Gaussian Splatting: show a remembered place, trained or predicted on the phone | |
+
+### M1: what AirPods can and cannot do
+
+They report rotation and acceleration, not position, and their heading drifts over time. The camera pose has to correct them. Apple offers this only to apps on its own systems, so Android uses the phone's IMU.
+
+### M4: choosing model and runtime
+
+The engine does not link a runtime. It provides the tools; the app brings the model. To compare on the phone, on speed, memory, tool-calling accuracy, and license:
+
+| Platform | Candidates |
+|---|---|
+| iOS, macOS | Apple Foundation Models framework (part of the system, adds nothing to the app), MLX Swift, llama.cpp |
+| Android | Gemini Nano through the system, LiteRT-LM, llama.cpp |
+
+Each model's license is checked before use. Tests use recorded maps with questions whose answers are known.
 
 ## License policy
 
@@ -16,24 +60,42 @@ What this means for the work:
 - 2012 code with unknown or non-commercial terms (HandyAR, `BaekARCamera`) stays in `legacy/` as a comparison baseline. It does not go into an app.
 - Every PR that adds a dependency or model records its license in `legacy/README.md` or a new `THIRD_PARTY.md`. Licenses are checked again when the PR is written; the names below are candidates, not approvals.
 
-## Order
+## Research to catch up with, 2013 to 2027
 
-```text
-F1 cleanup ─┬─ F2 evaluation ─┬─ Y2013 ─ Y2014 ─ Y2015 ─ Y2016 ─ Y2017 ─ Y2018 ─ Y2019
-            └─ F3 capture ────┴─ H hand ───────────────────────────────────────────┘
-                                                                                    │
-            Y2020 ─ Y2021 ─ Y2022 ─ R Metal ─ Y2023 ─ Y2024 ─ Y2025 ─ Y2026 ─────────┘
-```
+One focused report per year: research notes, one implementation, and a comparison with the previous year on the same data. Selection favours the most cited work of CVPR, ICCV and ECCV, with ICRA, RSS and T-RO for SLAM, ISMAR, IEEE VR and TVCG for AR, and SIGGRAPH for rendering. Work from 2026 on is too young for citation counts, so venue, awards, released code and license decide.
 
-Step 2 (macOS verification on a real Mac) runs alongside F1. It needs the owner's Mac.
+| Year | Focus | Reference | Goes into |
+|---|---|---|---|
+| 2013 | Semi-dense visual odometry | Engel et al. | M2 |
+| 2014 | Direct SLAM, keyframe maps | LSD-SLAM, SVO | M2 |
+| 2015 | Feature SLAM, relocalization | ORB-SLAM | M3 |
+| 2016 | RGB-D and direct sparse methods | ORB-SLAM2, DSO | M3 |
+| 2017 | Visual-inertial tracking, world anchors | VINS-Mono | M1, M2 |
+| 2018 | Learned local features | SuperPoint; XFeat as the permissive, light option | M5 |
+| 2019 | Occlusion and scene understanding | LiDAR depth, person segmentation | M5 |
+| 2020 | Learned matching, hands | SuperGlue, MediaPipe Hands | M5 |
+| 2021 | Detector-free matching, learned SLAM | LoFTR, DROID-SLAM | M5 |
+| 2022 | Neural implicit maps | iMAP, NICE-SLAM | research notes only |
+| 2023 | Gaussian Splatting, faster matching | 3DGS, LightGlue | M5, M6 |
+| 2024 | Learned dense reconstruction | DUSt3R, MASt3R, Gaussian Splatting SLAM | M6 |
+| 2025 | 3D foundation models | VGGT, MASt3R-SLAM | compared, not trained |
+| 2026 | Streaming reconstruction, splats on the phone | see below | M3, M6 |
+| 2027 | On-device spatial memory with a language model | decided after CVPR 2027 (June) | M4 |
 
-## Groundwork
+**Candidates for 2026, not verified yet.** These come from search results; the papers, their code and licenses still have to be read.
+
+- [PocketGS](https://arxiv.org/pdf/2601.17354): trains Gaussian splats on a phone
+- [PocketSplat](https://arxiv.org/pdf/2610.03192): predicts splats on an iPhone
+- [VGGT-SLAM 2.0](https://arxiv.org/pdf/2601.19887): SLAM on a 3D foundation model
+- [CVPR 2026 awards](https://cvpr.thecvf.com/virtual/2026/awards_detail) and [ISMAR 2026 awards](https://www.ieeeismar.net/2026/awards/) for the rest of the field
+
+## Earlier work on the C++ engine
 
 | PR | Scope | Verified by |
 |---|---|---|
 | **F1 cleanup** (done) | `LICENSE` (Apache-2.0), `NOTICE`, `THIRD_PARTY.md`. The bundled BRISK/AGAST and `SungwookFeature.cpp` leave the build. `CCamera` stops appending to `viewlog.txt`. OpenCV 5: [ADR 0003](architecture/adr/0003-opencv-5.md). The multi-marker test waits per frame instead of sleeping, so it passes on slow machines. | Linux + macOS CI |
 | **F2 evaluation** (done; public-dataset runs wait for network access) | A sensor bundle on the frame-source port: RGB, depth, IMU, intrinsics and a reference pose. TUM RGB-D, EuRoC and BaekAR dataset readers ([format](dataset-format.md)); `--record` writes the BaekAR format. `baekar_eval`: marker benchmark (corner error, latency, lag, camera path), ATE/RPE with Sim(3)/SE(3) alignment, dataset summary, Markdown + PNG reports. | Generated fixtures and the synthetic camera on Linux CI. TUM/EuRoC hosts are blocked by this environment's network policy. |
-| **F3 capture + Core ML** (done; first device recording needs the owner's iPhone) | iPhone capture app (`ios/`, Swift, ARKit). It records RGB (JPEG), LiDAR depth, 200 Hz IMU, intrinsics and the ARKit pose into a BaekAR dataset folder that `--replay` plays back. `IInferenceEngine`: Core ML on macOS/iOS, ONNX through OpenCV DNN everywhere else (no new dependency; ONNX Runtime can be added behind the same port if a model needs operators OpenCV lacks). | Swift dataset writer tested on Linux and macOS CI and read back by the C++ engine; unsigned iOS device build in CI; Core ML and ONNX give the same results on macOS CI |
+| **F3 capture + Core ML** (done; first device recording needs the owner's iPhone) | iPhone capture app (`ios/App`, Swift, ARKit). It records RGB (JPEG), LiDAR depth, 200 Hz IMU, intrinsics and the ARKit pose into a BaekAR dataset folder that `--replay` plays back. `IInferenceEngine`: Core ML on macOS/iOS, ONNX through OpenCV DNN everywhere else (no new dependency; ONNX Runtime can be added behind the same port if a model needs operators OpenCV lacks). | Swift dataset writer tested on Linux and macOS CI and read back by the C++ engine; unsigned iOS device build in CI; Core ML and ONNX give the same results on macOS CI |
 
 ## Hand tracking (pulled forward)
 
@@ -47,38 +109,8 @@ HandyAR's skin-color method finds no hand pose even on a clear, spread-hand phot
 |---|---|---|
 | **H hand** (Apple Vision done; MediaPipe in a follow-up PR) | `LandmarkHandTracker` turns 21 hand joints from an `IHandLandmarkDetector` into the pinch gesture: pinch to pick, hold to drag, with the index fingertip as the pointer. Apple Vision hand pose is the macOS detector and the default (`--hand auto`); `--hand handyar` keeps the 2012 baseline. `InteractionController` is unchanged. Follow-up: MediaPipe Hands (Apache-2.0) through the F3 inference port on Linux. | Thesis hand photo: Vision finds the hand in 100 of 100 frames (21 of 21 joints, 17 ms mean), HandyAR in 0. Pinch hysteresis unit tests. Still to do: recorded hand sessions and pick-and-drag on the window plane with a live camera. |
 
-## Yearly PRs
-
-Each yearly PR contains:
-
-- research notes
-- one implementation behind a port, selected in the composition root
-- an F2 report comparing it with the previous year on the same data
-- macOS verification
-
-| PR | Focus | New port or change | Candidate implementation (license checked at PR time) | Data |
-|---|---|---|---|---|
-| Y2013 | Semi-dense visual odometry | `IOdometry`: camera trajectory without a marker | Own implementation from Engel et al. 2013 | TUM mono, iPhone RGB |
-| Y2014 | Direct SLAM, keyframe maps | `IMapper`: keyframes and map | Own, following LSD-SLAM | TUM, iPhone |
-| Y2015 | Feature SLAM, relocalization | Loop closure, relocalization | Own, following ORB-SLAM; Ceres for bundle adjustment | TUM, iPhone |
-| Y2016 | Stereo and RGB-D SLAM | Depth input path | Own; Open3D as a reference | TUM RGB-D, iPhone LiDAR, Main + Ultra Wide pair |
-| Y2017 | Visual-inertial tracking, world anchors | `IImuSource`, persistent anchors | Own pre-integration; Basalt as a reference | EuRoC, iPhone IMU, ARKit pose as reference |
-| Y2018 | Learned local features | `IFeatureExtractor` on Core ML | XFeat or another permissive detector | TUM, iPhone |
-| Y2019 | Scene understanding, occlusion | Depth-based occlusion in the renderer | LiDAR depth, Apple Vision person segmentation | iPhone |
-| Y2020 | Learned matching | `IFeatureMatcher` | LightGlue with permissive features | TUM, iPhone |
-| Y2021 | Detector-free matching, learned SLAM | Dense matching, learned SLAM back end | LoFTR, DROID-SLAM | TUM, EuRoC |
-| Y2022 | Neural implicit maps | `IReconstruction` | Permissive implicit-SLAM reference | iPhone RGB-D |
-| R Metal | Metal renderer | Second `IRenderer` | Own | macOS |
-| Y2023 | 3D Gaussian Splatting | Splat rendering on Metal | gsplat (Apache-2.0) as a reference | ARKit pose + RGB, LiDAR init |
-| Y2024 | Learned dense reconstruction; 3D hand mesh | Multi-view reconstruction; hand mesh behind `IHandTracker` | Permissive DUSt3R-class alternative (DUSt3R/MASt3R are non-commercial) | iPhone three cameras, hand recordings |
-| Y2025 | 3D visual foundation models | Feed-forward reconstruction | VGGT-class model if its license allows | iPhone |
-| Y2026 | Streaming spatial reconstruction | Real-time streaming map | Streaming reconstruction model if its license allows | Full iPhone sensor stream |
-
-Y2013–Y2015 are the largest. They move the engine from marker tracking to map-building SLAM, and they fix the shape of `IOdometry` and `IMapper` for every later year.
-
 ## Working rules
 
-- Branches: `foundation/f1-cleanup`, `hand/learned-tracking`, `year/2013-semidense-vo`, and so on.
 - A PR is opened only when the owner asks.
-- Linux CI and public datasets verify what can run headless. iPhone recordings and real-Mac checks need the owner.
-- Architecture rules in `docs/architecture/README.md` still apply: new work enters through a port, and the 2012 pipeline stays available for comparison.
+- CI runs on Linux, macOS and an Android emulator. Phones, cameras and public dataset downloads need the owner.
+- A test limit is not loosened to make a change pass.

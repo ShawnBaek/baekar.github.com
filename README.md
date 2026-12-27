@@ -3,157 +3,135 @@
   <img src="docs/readme-design/cover.png" width="936" alt="BaekAR. A camera follows a path around a tracked object.">
 </picture>
 
-**How well does a tracker follow the camera?**
+**Offline augmented reality in pure Swift.** BaekAR finds pictures you choose in camera frames, returns their position in 3D and lets people pick and drag content on them by hand. Everything runs on the device. It needs no server, no account and no third-party library.
 
-I built BaekAR for my master’s thesis at Yonsei University in 2012. Today I use the same recording to compare trackers and see where they lose the camera pose.
+I built BaekAR for my master's thesis at Yonsei University in 2012 (Windows, OpenCV, DirectX). This is the same idea rewritten in Swift 6.4. Next, it learns to remember places and to work with a language model on the device ([roadmap](docs/roadmap.md)).
 
-<p><a href="https://github.com/ShawnBaek/baekar.github.com/tree/snapshot/2012-original">Original source</a> · <a href="#masters-thesis">Thesis</a> · <a href="#build-on-macos">Build on macOS</a> · <a href="#compare-trackers">Compare trackers</a> · <a href="#progress-log">Progress</a></p>
-
-## Current state
-
-BaekAR tracks natural features, estimates the camera pose in six degrees of freedom and renders a 3D scene. The original project also includes hand interaction.
-
-The 2012 build used Visual Studio 2010, OpenCV 2.3.1, DirectX 9, BRISK and AGAST. I’m developing BaekAR for Apple platforms. The engine runs on macOS, and the iPhone capture app records sensor data for replay on the Mac.
-
-**Try it without a camera.** After the [macOS build](#build-on-macos), run the virtual camera against one of the original marker images.
+## Quick start
 
 ```bash
-open -n build/BaekAR.app --args --simulate-marker yejin.jpg
+git clone https://github.com/ShawnBaek/baekar.github.com.git
+cd baekar.github.com
 ```
 
-The virtual camera moves and tilts while the engine tracks the image and updates the pose. Use [the recorded runs](#progress-log) to compare results.
-
-## Build on macOS
+See it work without a camera, on macOS or Linux:
 
 ```bash
-brew install cmake opencv@4 glfw glm freeglut assimp
-
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-
-open build/BaekAR.app
+swift run -c release BaekARApp --headless --simulate --frames 60 --screenshot demo.png
 ```
 
-BaekAR needs camera permission on first launch. Run `BaekAR --help` for the camera, marker, replay, recording and tracker options.
-
-Homebrew's `opencv` formula is OpenCV 5, which removed the C API that the 2012 engine still uses. Install `opencv@4`; CMake finds it automatically.
-
-## Compare trackers
-
-Start with the virtual camera. Its known motion lets you measure how far the estimated path drifts. Use `baekar_eval` to compare corner error, latency and pose error across runs. See the [evaluation results](#progress-log).
-
-For a real scene, the [iPhone capture app](ios/) records camera frames, motion data and the ARKit pose. Copy the [dataset](docs/dataset-format.md) to your Mac and replay it with the same input for each tracker. The ARKit pose is a reference estimate, not ground truth. The first on-device capture still needs verification, as tracked in the [roadmap](docs/roadmap.md).
-
-```sh
-open -n build/BaekAR.app --args --replay "/path/to/recording"
-```
-
-<details>
-<summary>Contributor notes · Headless verification in CI</summary>
-
-Linux is used for internal CI checks only. The supported app platforms are Apple platforms.
+It prints `60 frames, marker found in 60` and draws the last frame into `demo.png`. On a Mac, use the camera and point it at [this marker](assets/marker/baekar.png), printed or on a phone:
 
 ```bash
-sudo apt-get install cmake libopencv-dev libglfw3-dev freeglut3-dev libglm-dev libassimp-dev
-
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build
+scripts/make_app.sh && open dist/BaekAR.app
 ```
 
-</details>
+## Use it in Swift
 
-## Simulate multiple markers on macOS
+Add the package and the product `BaekAR`:
 
-The virtual camera uses the same detection, tracking, pose and rendering code as the real camera. To try multiple markers, run the following command on macOS.
+```swift
+.package(url: "https://github.com/ShawnBaek/baekar.github.com.git", branch: "master")
+```
+
+```swift
+import BaekAR
+
+let session = try BaekARSession(markers: [.init(name: "poster", image: posterGray)])
+let result = session.update(GrayImage(width: 640, height: 480, pixels: cameraPixels))
+
+if let poster = result["poster"] {
+    print(poster.corners)  // outline in pixels
+    print(poster.pose)     // camera_from_marker
+}
+```
+
+- Images are 8-bit grey, row by row. `ImageFile.load(path).gray` (product `BaekARImageIO`) reads JPEG and PNG.
+- Pass `camera:` for exact distances. Without it, a typical camera is assumed.
+- Pass `hand:` (21 joints from any hand detector) or `press:` (mouse or touch) to let people drag `session.scene` content.
+- For live video, `LatestWorker` runs a session in the background and skips frames it cannot keep up with.
+
+## Use it in Kotlin
+
+`scripts/build_android.sh` builds the AAR and a camera demo.
+
+```kotlin
+val ar = BaekAR(listOf(Marker("poster", bitmap)))
+val markers = ar.process(yPlane.buffer, width, height, yPlane.rowStride, camera)
+ar.close()
+```
+
+## Use it from C and other languages
+
+`scripts/build_native.sh linux out/` builds `libBaekARNative.so`. The interface is one header: [`include/baekar.h`](include/baekar.h).
+
+## Conventions
+
+| | |
+|---|---|
+| Pixels | Origin top left, x right, y down. Whole numbers are pixel centres. |
+| Corners | Clockwise from the marker image's top left. |
+| Camera axes | x right, y down, z forward (OpenCV). |
+| Marker axes | Origin at the centre, x right, y down, z into the marker. The marker is 1 high. |
+| `pose` | camera_from_marker. Multiply its translation by the printed height for metres. |
+| Threads | One session or engine per thread at a time. |
+
+## Platforms
+
+| | macOS 15+ | iOS 18+ | Linux | Android 7+ |
+|---|---|---|---|---|
+| Marker tracking, pose, dragging | yes | yes | yes | tracking and pose |
+| Hand tracking | Apple Vision | bring a detector | bring a detector | planned |
+| Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
+
+CI builds all of these and runs them on Linux, a Mac and an Android emulator, with synthetic frames. Real cameras, hands and window capture still have to be checked on devices.
+
+## Size and accuracy
+
+| Library (engine with C and JNI interface) | On disk | Compressed |
+|---|---|---|
+| arm64, Embedded Swift, needs only libc | 133 KB | 67 KB |
+| x86-64, Embedded Swift, needs only libc | 166 KB | 77 KB |
+| x86-64, regular Swift with its runtime included | 6.8 MB | 2.4 MB |
+
+300 frames of the synthetic camera at 640 x 480, on a cloud Linux machine:
+
+| | Swift engine | C++ engine (2026, OpenCV) |
+|---|---|---|
+| 1 marker: found / median corner error / median time | 100 % / 0.05 px / 2.5 ms | 100 % / 0.84 px / 21 ms |
+| 10 markers: found / median corner error / slowest frame | 100 % / 0.16 px / 14 ms | 99.8 % / 3.98 px / 202 ms |
+
+The synthetic camera has no blur, glare or lens distortion, so expect larger errors with a real one. That is not measured yet. Reproduce with:
 
 ```bash
-open -n build/BaekAR.app --args \
-  --simulate-marker yejin.jpg \
-  --simulate-marker fish.jpg \
-  --simulate-marker cola.jpg
+swift run -c release baekar-eval markers --marker assets/image/yejin.jpg --frames 300 --out report
 ```
 
-Each marker moves independently. BRISK finds them from one shared frame, and batched optical flow tracks them on the same frame timeline. The simulator was verified with ten markers.
+## Repository map
 
-Use distinct marker images. Visually similar images are rejected because their identity is ambiguous.
+| Path | What it is |
+|---|---|
+| `Sources/BaekAR` | The public entry point, `BaekARSession` |
+| `Sources/BaekARCore`, `BaekARVision`, `BaekARInteraction` | The engine: math, tracking and pose, pinch and drag |
+| `Sources/BaekARBindings`, `include/` | C and JNI interface |
+| `Sources/BaekARRendering`, `BaekARApp` | Drawing and the demo |
+| `Sources/BaekARImageIO`, `BaekARDataset`, `BaekAREvaluation`, `baekar-eval` | JPEG and PNG, recordings, benchmarks |
+| `Sources/BaekARRecorder`, `BaekARCaptureUI`, `ios/App` | iPhone recorder: colour, LiDAR depth, IMU, ARKit pose |
+| `android/` | Kotlin SDK and demo |
+| `src/`, `apps/`, `legacy/`, `CMakeLists.txt` | The earlier C++ engine and the 2012 code, kept for comparison ([build notes](docs/cpp-engine.md)) |
 
-## Plan
-
-The PR-by-PR plan (groundwork, hand tracking, one PR per year) and the license policy are in [`docs/roadmap.md`](docs/roadmap.md).
-
-### Step 1 — Foundation and refactoring
-
-Continue from the merged macOS version. Verify the current behavior first, and then refactor it with smaller PRs.
-
-- Folder structure
-- Modern C++ and RAII
-- Camera, tracking, pose, hand tracking, and rendering separation
-- C++ design patterns where they are useful
-- Tests and recorded fixtures
-- Native macOS rendering and app packaging
-
-The original 2012 pipeline will stay available for comparison.
-
-Architecture decisions and the folder migration are tracked in [`docs/architecture`](docs/architecture/README.md). The foundation refactoring (stages 1–7) is complete; the 2012 code and its provenance are described in [`legacy/README.md`](legacy/README.md).
-
-### Step 2 — Verify on macOS
-
-Verify real and simulated camera input, marker detection and tracking, 3D object overlay, hand and fingertip tracking, ScreenCaptureKit, permissions, relaunch, and Debug and Release builds.
-
-### Step 3 — Catch up markerless AR trends
-
-Every year will have one focused PR.
-
-#### Shared groundwork (before 2013)
-
-These are built once and reused by every yearly PR.
-
-- **iPhone sensor capture.** Continuity Camera sends only video to the Mac. It does not send depth, LiDAR, IMU, camera intrinsics, or ARKit poses. A small iPhone capture app records these streams into a BaekAR dataset folder. The engine replays that folder through its frame-source port.
-- **Reference hardware.** iPhone 17 Pro:
-  - 48 MP Fusion (main), Ultra Wide, and Telephoto cameras
-  - LiDAR scanner and front TrueDepth camera
-  - Accelerometer, gyroscope, magnetometer, and barometer
-  - ARKit world tracking, scene depth, and scene reconstruction
-- **Learned-model runtime: Core ML.** Models are converted with `coremltools` into one `.mlpackage`. The same package runs on the Mac and on the iPhone. Core ML chooses the Neural Engine, GPU, or CPU. The engine reaches it through a port adapter in `src/platform/macos`. On Linux, the same ports use ONNX Runtime on the CPU, or the feature is off.
-- **Common evaluation.**
-  - Metrics: trajectory error (ATE and RPE), reprojection error, and frame time.
-  - Data: BaekAR's own iPhone recordings and one public dataset (TUM RGB-D or EuRoC).
-  - ARKit's pose is recorded as a reference trajectory.
-
-| Year | Focus | Representative work | iPhone sensors used |
-|---|---|---|---|
-| 2013 | Semi-dense visual odometry | Semi-dense VO (Engel et al.) | Main camera, intrinsics |
-| 2014 | Direct SLAM and keyframe maps | LSD-SLAM, SVO | Main camera |
-| 2015 | Feature SLAM and relocalization | ORB-SLAM | Main camera |
-| 2016 | Stereo and RGB-D SLAM | ORB-SLAM2, DSO | LiDAR depth, TrueDepth; Main + Ultra Wide captured together as a stereo pair |
-| 2017 | Visual-inertial tracking and world anchors | VINS-Mono, ARKit/ARCore | Gyroscope and accelerometer, synchronized with frames; ARKit pose as reference |
-| 2018 | Learned local features | SuperPoint | Main camera; Core ML on the Neural Engine |
-| 2019 | Scene understanding and occlusion | Depth- and segmentation-based occlusion | LiDAR depth, person segmentation |
-| 2020 | Learned matching and hand tracking | SuperGlue; learned 3D hand pose (replaces HandyAR's skin model) | Main and TrueDepth cameras; Vision hand pose as a baseline |
-| 2021 | Detector-free matching and learned SLAM | LoFTR, DROID-SLAM | Main camera, IMU |
-| 2022 | Neural implicit maps | iMAP, NICE-SLAM | LiDAR RGB-D |
-| 2023 | 3D Gaussian Splatting | 3DGS; LightGlue for faster matching | RGB with ARKit poses, LiDAR depth for initialization |
-| 2024 | Learned dense reconstruction | DUSt3R, MASt3R, Gaussian Splatting SLAM | Main, Ultra Wide, and Telephoto cameras (multi-view) |
-| 2025 | 3D visual foundation models | VGGT, MASt3R-SLAM | Main camera; LiDAR depth for evaluation |
-| 2026 | Streaming spatial reconstruction | Recurrent/streaming 3D reconstruction (e.g. CUT3R) | Full sensor stream: RGB, LiDAR, IMU |
-
-Changes from the first draft:
-
-- 2021 no longer repeats ORB-SLAM (2016) and visual-inertial tracking (2017). It moves to learned matching and learned SLAM.
-- Learned matching (SuperGlue, LoFTR, LightGlue) is added. It is the direct replacement for BaekAR's BRISK + RANSAC matching.
-- Learned hand tracking stays in 2020. It can be pulled earlier because HandyAR's skin-color detection is the weakest part today.
-
-Every yearly PR will include:
-
-- Research notes
-- One working experiment behind an engine port, not added directly to `EngineMain.cpp`
-- Comparison with the previous version on the common evaluation set
-- macOS verification
+Working on this repository with a coding agent? [`AGENTS.md`](AGENTS.md) has the commands and rules.
 
 ## Progress log
 
-Each milestone of [the roadmap](docs/roadmap.md) records a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+The C++ milestones (Foundation to F3) of [the roadmap](docs/roadmap.md) recorded a proof run on Linux (headless Xvfb, synthetic camera) with `scripts/record_proof.sh`. The preview is the first 10 seconds at full resolution; the full MP4 (every scenario, full quality) and the test/run summary are in the milestone folder under [`docs/progress/`](docs/progress/).
+
+### S1 Swift engine (2026-12-27)
+
+- The engine, the evaluation tools and the demo are Swift 6.4 without OpenCV or any other dependency.
+- 10 markers: every marker found in every frame. The C++ outlines drifted by up to 49 px; the Swift ones stay within 0.9 px, because each frame is aligned with the marker image itself.
+- The same accuracy on frames drawn by the C++ engine (0.05 px with one marker, 0.16 px with ten), so the numbers do not depend on the Swift renderer.
+- The Android library is Embedded Swift: 133 KB instead of 6.8 MB.
 
 ### Foundation stages 2–7 (2026-09-29, PR #35)
 

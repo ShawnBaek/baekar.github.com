@@ -49,3 +49,7 @@ dist/
 local.properties
 android/sdk/src/main/jniLibs/
 android/demo/src/main/assets/
+/demo.png
+/report/
+/out/
+/smoke
