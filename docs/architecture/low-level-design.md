@@ -221,6 +221,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - A place is recognized from roughly the directions it was seen from. The way back along a corridor is a new place until both ways meet.
 - `NeuralNetwork` uses only the CPU. The Neural Engine or a GPU would need less energy; Core ML would be a second implementation for Apple systems only.
 - In the Android demo the joints are those of a picture or two ago, because the hand has its own thread.
+- `NeuralNetwork` allocates memory for every layer. Where the system maps large blocks anew each time, as Android may, that cost up to 35 % in a simulation on Linux. If a phone shows it, reuse the blocks.
 - `HandTracker` follows one hand and does not smooth the joints over time.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.
