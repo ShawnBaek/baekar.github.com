@@ -14,7 +14,9 @@ jobs:
       - name: Build and test
         run: |
           swift --version
-          swift test -c release -Xswiftc -enable-testing
+          apt-get update && apt-get install -y curl python3
+          scripts/fetch_hand_model.sh /tmp/hand.baekarnet
+          BAEKAR_HAND_MODEL=/tmp/hand.baekarnet swift test -c release -Xswiftc -enable-testing
       - name: Ten-marker benchmark
         run: |
           swift build -c release --product baekar-eval
@@ -76,19 +78,32 @@ jobs:
           timeout 400 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang -O1 -Iinclude \
             tests/native/smoke.c -o smoke -Landroid/sdk/src/main/jniLibs/x86_64 -lBaekARNative -lm
-          "$adb" push smoke android/sdk/src/main/jniLibs/x86_64/libBaekARNative.so /data/local/tmp/
-          "$adb" shell 'cd /data/local/tmp && chmod +x smoke && LD_LIBRARY_PATH=. ./smoke'
+          "$adb" push smoke android/sdk/src/main/jniLibs/x86_64/libBaekARNative.so \
+            android/demo/src/main/assets/hand.baekarnet assets/image/hand.JPG /data/local/tmp/
+          "$adb" shell 'cd /data/local/tmp && chmod +x smoke && LD_LIBRARY_PATH=. ./smoke hand.baekarnet'
           "$adb" install -g android/demo/build/outputs/apk/debug/demo-debug.apk
           "$adb" shell am start -W -n com.baekar.demo/.MainActivity
           sleep 15
           "$adb" exec-out screencap -p > demo.png
           "$adb" logcat -d -s AndroidRuntime:E | tail -30
           "$adb" shell pidof com.baekar.demo
+          # The same app with a photo of a hand instead of the camera: all of Kotlin, JNI and the model.
+          "$adb" shell am force-stop com.baekar.demo
+          "$adb" logcat -c
+          "$adb" shell am start -W -n com.baekar.demo/.MainActivity --es photo /data/local/tmp/hand.JPG
+          sleep 15
+          "$adb" exec-out screencap -p > hand.png
+          "$adb" logcat -d -s BaekAR AndroidRuntime:E | tail -30 | tee hand.txt
+          # The middle fingertip is at (158, 33) in the photo.
+          tail -1 hand.txt | grep -E "hand found.*middle fingertip 1[56][0-9] (2[5-9]|3[0-9]|4[0-2])"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-screenshot
-          path: demo.png
+          path: |
+            demo.png
+            hand.png
+            hand.txt
           if-no-files-found: ignore
 
   swift-apple:

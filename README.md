@@ -129,11 +129,7 @@ let answer = try await session.respond(to: "Where did I leave the recipe?").cont
 `HandTracker` finds the 21 joints of one hand in pure Swift, on every platform. On Apple systems you can use Vision instead. The model is a separate file (7.7 MB) that you make once from Google's MediaPipe Hands (Apache-2.0):
 
 ```bash
-curl -LO https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-```
-
-```bash
-python3 -I tools/models/convert_hand.py hand_landmarker.task hand.baekarnet
+scripts/fetch_hand_model.sh hand.baekarnet
 ```
 
 ```swift
@@ -145,7 +141,7 @@ let result = session.update(image.gray, camera: intrinsics, hand: hand)  // pinc
 ```
 
 - It searches the whole picture only while there is no hand; after that it looks where the hand was. Call `reset()` when the camera changes.
-- In Kotlin: `HandTracker(bytes).update(buffer, width, height, stride, channels = 4)`. In C: `baekar_hand_create` and `baekar_hand_update`.
+- In Kotlin: `HandTracker(bytes).update(buffer, width, height, stride, channels = 4)`. `PinchGesture().update(joints)` tells whether thumb and index finger touch. In C: `baekar_hand_create` and `baekar_hand_update`.
 - Try it on photos: `swift run -c release baekar-eval hand --network hand.baekarnet --out report photo.jpg`.
 
 ### Without a marker
@@ -193,7 +189,7 @@ if let s = scale.estimate {
 
 ## Use it in Kotlin
 
-`scripts/build_android.sh` builds the AAR and a camera demo.
+`scripts/build_android.sh` builds the AAR and a camera demo. The demo draws the marker and the joints of a hand, lets you move a square by pinching it, and shows how long both take and how hot the phone gets. Every CI run keeps the finished app as the artifact `android`.
 
 ```kotlin
 val ar = BaekAR(listOf(Marker("poster", bitmap)))
@@ -233,7 +229,7 @@ ar.close()
 | Hand joints (`HandTracker`, with a model file) | yes, or Apple Vision | yes, or Apple Vision | yes | yes |
 | Demo | window, camera, other apps' windows as 3D planes | sensor recorder ([ios/App](ios/App)) | no window | camera |
 
-CI builds all of these and runs them on Linux, a Mac and an Android emulator, with synthetic frames. Real cameras, hands and window capture still have to be checked on devices.
+CI builds all of these and runs them on Linux, a Mac and an Android emulator, with synthetic frames and one photo of a hand. Real cameras, moving hands and window capture still have to be checked on devices.
 
 ## Size and accuracy
 
@@ -392,6 +388,7 @@ The C++ engine has been removed; its last state is commit [`2fdd62a`](https://gi
 
 - `NeuralNetwork` runs trained networks on the CPU in pure Swift, without a framework, on every platform. Models are separate files; `tools/models` converts them without running code from them.
 - `HandTracker` in Swift, C and Kotlin: 21 joints of a hand with Google's MediaPipe Hands, now also on Linux and Android.
+- The Android demo shows the hand and lets it move a square. It runs the hand model on its own thread, so the camera stays smooth.
 - XFeat was measured against the engine's own features and not adopted: more matches, but not more places recognized.
 - The arm64 library grew from 412 to 445 KB.
 - Open: hands on a real phone, learned features in a real room, depth.

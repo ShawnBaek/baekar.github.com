@@ -18,6 +18,7 @@ swift run -c release baekar-eval features photo1.jpg photo2.jpg   # the engine's
 swift run -c release baekar-eval language --server http://127.0.0.1:8080 --practice --out report   # a local model with the tools; needs a running llama-server --jinja
 scripts/build_native.sh linux out && clang -Iinclude tests/native/smoke.c -o smoke -Lout -lBaekARNative -lm -Wl,-rpath,$PWD/out && ./smoke
 scripts/make_app.sh          # macOS: dist/BaekAR.app
+scripts/fetch_hand_model.sh hand.baekarnet   # the model of HandTracker
 scripts/build_android.sh     # AAR and demo; needs the Android SDK, the NDK and Gradle
 ```
 

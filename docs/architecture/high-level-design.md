@@ -70,6 +70,7 @@ flowchart TB
 | `CameraCapture`, `DatasetReader`, `SyntheticFrameSource` | Produce frames | Tracking |
 | `VisionHandDetector` | Image to 21 hand joints, with Apple Vision | What a pinch is |
 | `HandTracker` | Images to 21 hand joints over time, with its own networks, on every platform | What a pinch is |
+| `HandWorker` (Android demo) | Run `HandTracker` off the camera thread, always on the newest picture | What is drawn |
 | `NeuralNetwork` | Run a trained network from a file: numbers in, numbers out | What the numbers mean |
 | `OrientationHistory` | Sensor readings to the camera's orientation and turn at the time of a frame | Images, markers |
 | `HeadphoneMotion`, `HeadPointer` | Read the headphones; head direction to a pointer in the frame | Content |

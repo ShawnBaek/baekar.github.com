@@ -211,7 +211,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 
 - `BaekARSession` and `NativeEngine` (in the bindings) both turn outlines into poses. Dragging on Android would be the moment to share that code.
 - Prediction knows only how the camera turns. A camera that moves sideways, or a marker that is carried away while covered, is predicted in the wrong place.
-- `OrientationHistory` exists in Swift and in Kotlin. Both are small, but a fix must go into both.
+- `OrientationHistory` and `PinchGesture` exist in Swift and in Kotlin. They are small, but a fix must go into both.
 - Odometry cannot place new points while the camera only turns. A quick turn on the spot loses it once the known points have left the view.
 - The scale of odometry drifts a little along the path, and `ScaleEstimator` reports only the recent one. It trusts that frames and readings share a clock; it does not measure the delay.
 - Neither odometry nor `SpatialMemory` is connected to `BaekARSession`.
@@ -220,6 +220,7 @@ func update(_ gray: GrayImage, camera: Intrinsics? = nil, motion: CameraMotion? 
 - A map only grows. Points that are gone, such as moved furniture, stay, and a place seen from new directions is stored again.
 - A place is recognized from roughly the directions it was seen from. The way back along a corridor is a new place until both ways meet.
 - `NeuralNetwork` uses only the CPU. The Neural Engine or a GPU would need less energy; Core ML would be a second implementation for Apple systems only.
+- In the Android demo the joints are those of a picture or two ago, because the hand has its own thread.
 - `HandTracker` follows one hand and does not smooth the joints over time.
 - The hand detector runs in the same worker as tracking, so a slow detector lowers the frame rate of both.
 - Content can only be placed on the first marker.
